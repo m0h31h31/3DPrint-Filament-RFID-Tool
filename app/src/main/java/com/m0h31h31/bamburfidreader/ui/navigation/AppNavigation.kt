@@ -83,6 +83,8 @@ private data class TopDestination(
     val iconRes: Int
 )
 
+internal const val NDEF_WRITE_ROUTE = "write"
+
 private val topDestinations = listOf(
     TopDestination("reader", R.string.tab_reader, R.drawable.shibie),
     TopDestination("inventory", R.string.tab_inventory, R.drawable.kucun),
@@ -92,6 +94,7 @@ private val topDestinations = listOf(
     TopDestination("creality", R.string.tab_creality, R.drawable.chuangxiang),
     TopDestination("connect", R.string.tab_connect, R.drawable.lianjie),
     TopDestination("cost", R.string.tab_cost, R.drawable.ic_coin),
+    TopDestination(NDEF_WRITE_ROUTE, R.string.tab_write, R.drawable.ic_write),
     TopDestination("misc", R.string.tab_misc, R.drawable.zaxiang)
 )
 
@@ -175,6 +178,8 @@ fun AppNavigation(
     onCloudConnectEnabledChange: (Boolean) -> Unit = {},
     costEnabled: Boolean = false,
     onCostEnabledChange: (Boolean) -> Unit = {},
+    ndefWriteEnabled: Boolean = true,
+    onNdefWriteEnabledChange: (Boolean) -> Unit = {},
     uiScale: Float = 1f,
     onUiScaleChange: (Float) -> Unit = {},
     snapmakerShareTagItems: List<SnapmakerShareTagItem> = emptyList(),
@@ -197,6 +202,7 @@ fun AppNavigation(
     shareLoading: Boolean,
     writeStatusMessage: String,
     writeToolStatusMessage: String,
+    ndefWritePending: Boolean,
     writeInProgress: Boolean,
     formatInProgress: Boolean,
     onTagScreenEnter: () -> Unit,
@@ -207,7 +213,7 @@ fun AppNavigation(
     cModifyInProgress: Boolean = false,
     cModifyRecoveryInfo: com.m0h31h31.bamburfidreader.model.CModifyRecoveryInfo? = null,
     onDismissCModifyRecovery: () -> Unit = {},
-    onStartNdefWrite: (NdefWriteRequest) -> String,
+    onStartNdefWrite: (NdefWriteRequest) -> Unit,
     onActiveRouteChange: (String) -> Unit = {},
     readerBrand: ReaderBrand = ReaderBrand.BAMBU,
     onReaderBrandChange: (ReaderBrand) -> Unit = {},
@@ -233,7 +239,10 @@ fun AppNavigation(
     LaunchedEffect(currentRoute) {
         onActiveRouteChange(currentRoute ?: "reader")
     }
-    val visibleDestinations = remember(inventoryEnabled, crealityEnabled, snapmakerTagEnabled, bambuTagEnabled, cloudConnectEnabled, costEnabled) {
+    val visibleDestinations = remember(
+        inventoryEnabled, crealityEnabled, snapmakerTagEnabled, bambuTagEnabled,
+        cloudConnectEnabled, costEnabled, ndefWriteEnabled
+    ) {
         topDestinations.filter { dest ->
             when (dest.route) {
                 "inventory", "data" -> inventoryEnabled
@@ -242,7 +251,17 @@ fun AppNavigation(
                 "snapmaker" -> snapmakerTagEnabled
                 "connect" -> cloudConnectEnabled
                 "cost" -> costEnabled
+                NDEF_WRITE_ROUTE -> ndefWriteEnabled
                 else -> true
+            }
+        }
+    }
+
+    LaunchedEffect(currentRoute, ndefWriteEnabled) {
+        if (!ndefWriteEnabled && currentRoute == NDEF_WRITE_ROUTE) {
+            navController.navigate("reader") {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = false }
+                launchSingleTop = true
             }
         }
     }
@@ -644,6 +663,13 @@ fun AppNavigation(
             composable("cost") {
                 CostScreen()
             }
+            composable(NDEF_WRITE_ROUTE) {
+                WriteScreen(
+                    statusMessage = writeToolStatusMessage,
+                    writePending = ndefWritePending,
+                    onStartNdefWrite = onStartNdefWrite
+                )
+            }
             composable("misc") {
                             val context = LocalContext.current
                             val appConfigMessage = ConfigManager.getAppConfigMessage(context)
@@ -693,6 +719,8 @@ fun AppNavigation(
                             onCloudConnectEnabledChange = onCloudConnectEnabledChange,
                             costEnabled = costEnabled,
                             onCostEnabledChange = onCostEnabledChange,
+                            ndefWriteEnabled = ndefWriteEnabled,
+                            onNdefWriteEnabledChange = onNdefWriteEnabledChange,
                             uiScale = uiScale,
                             onUiScaleChange = onUiScaleChange,
                                 appConfigMessage = appConfigMessage,

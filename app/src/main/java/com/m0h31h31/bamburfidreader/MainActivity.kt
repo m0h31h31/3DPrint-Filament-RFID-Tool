@@ -12,7 +12,10 @@ import android.nfc.NfcAdapter
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.Tag
+import android.nfc.TagLostException
 import android.nfc.tech.MifareClassic
+import android.nfc.tech.Ndef
+import android.nfc.tech.NdefFormatable
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -38,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -52,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.m0h31h31.bamburfidreader.ui.navigation.AppNavigation
+import com.m0h31h31.bamburfidreader.ui.navigation.NDEF_WRITE_ROUTE
 import com.m0h31h31.bamburfidreader.ui.screens.NdefWriteRequest
 import com.m0h31h31.bamburfidreader.ui.screens.NdefWriteType
 import com.m0h31h31.bamburfidreader.ui.theme.AppUiStyle
@@ -92,17 +97,29 @@ import com.m0h31h31.bamburfidreader.nfc.BambuNfcResult
 import com.m0h31h31.bamburfidreader.nfc.FormatTagBrand
 import com.m0h31h31.bamburfidreader.nfc.FormatTagBrandDetector
 import com.m0h31h31.bamburfidreader.nfc.MifareClassicSession
+import com.m0h31h31.bamburfidreader.nfc.MifareNdefBlock
+import com.m0h31h31.bamburfidreader.nfc.MifareNdefWriteResult
+import com.m0h31h31.bamburfidreader.nfc.NdefMusicTag
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityConfig
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityMode
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityPreferences
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityTestResult
+import com.m0h31h31.bamburfidreader.nfc.WifiNdefInputError
+import com.m0h31h31.bamburfidreader.nfc.createNdefAppRecord
+import com.m0h31h31.bamburfidreader.nfc.createNdefDeepLinkMessage
+import com.m0h31h31.bamburfidreader.nfc.createWifiNdefRecord
+import com.m0h31h31.bamburfidreader.nfc.normalizeNdefAppPackageName
+import com.m0h31h31.bamburfidreader.nfc.normalizeNdefDeepLink
 import com.m0h31h31.bamburfidreader.nfc.shouldHandlePassiveNfcRead
+import com.m0h31h31.bamburfidreader.nfc.validateWifiNdefCredentials
+import com.m0h31h31.bamburfidreader.nfc.writeMifareNdefTlv
 import com.m0h31h31.bamburfidreader.utils.AnalyticsReporter
 import com.m0h31h31.bamburfidreader.utils.UpdateInfo
 import com.m0h31h31.bamburfidreader.utils.ConfigManager
 import java.io.File
 import java.io.FileInputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import net.lingala.zip4j.ZipFile as Zip4jFile
@@ -160,6 +177,7 @@ private const val KEY_CREALITY_ENABLED = "creality_enabled"
 private const val KEY_SNAPMAKER_TAG_ENABLED = "snapmaker_tag_enabled"
 private const val KEY_CLOUD_CONNECT_ENABLED = "cloud_connect_enabled"
 private const val KEY_COST_ENABLED = "cost_enabled"
+private const val KEY_NDEF_WRITE_ENABLED = "ndef_write_enabled"
 private const val KEY_UI_SCALE = "ui_scale"
 private const val KEY_AUTO_SHARE_TAG = "auto_share_tag"
 private const val KEY_AUTO_DETECT_BRAND = "auto_detect_brand"
@@ -497,6 +515,7 @@ class MainActivity : ComponentActivity() {
     private var snapmakerTagEnabled by mutableStateOf(false) // 控制快造复制页面显示
     private var cloudConnectEnabled by mutableStateOf(true) // 控制拓竹云连接页面显示
     private var costEnabled by mutableStateOf(true) // 控制费用/报价页面显示
+    private var ndefWriteEnabled by mutableStateOf(true)
     private var uiScale by mutableStateOf(1f) // 全局界面缩放比例
     private var snapmakerShareTagItems by mutableStateOf<List<SnapmakerShareTagItem>>(emptyList())
     private var snapmakerShareLoading by mutableStateOf(false)
@@ -543,7 +562,12 @@ class MainActivity : ComponentActivity() {
     private var pendingClearFuid by mutableStateOf(false)
     private var pendingCuidTest by mutableStateOf(false)
     private var pendingNfcCompatibilityTest by mutableStateOf<PendingNfcCompatibilityTest?>(null)
-    private var pendingNdefWriteRequest by mutableStateOf<NdefWriteRequest?>(null)
+    private data class PendingNdefWrite(val type: NdefWriteType, val message: NdefMessage)
+
+    private var pendingNdefWriteRequest by mutableStateOf<PendingNdefWrite?>(null)
+    private var musicLinkResolution by mutableStateOf<Job?>(null)
+    private val ndefWriteLock = Any()
+    private var ndefWriteStarted = false
     private var shareLoading by mutableStateOf(false)
     private var shareRefreshStatusMessage by mutableStateOf("")
     private var shareRefreshStatusClearJob: Job? = null
@@ -683,8 +707,6 @@ class MainActivity : ComponentActivity() {
                     writeStatusMessage = uiString(R.string.copy_verify_in_progress)
                 } else if (pendingCModifyItem != null) {
                     writeStatusMessage = uiString(R.string.tag_c_modify_in_progress)
-                } else if (pendingNdefWriteRequest != null) {
-                    writeToolStatusMessage = uiString(R.string.copy_ndef_in_progress)
                 } else if (pendingClearFuid) {
                     miscStatusMessage = uiString(R.string.misc_status_formatting)
                 } else if (pendingCuidTest) {
@@ -811,20 +833,34 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else if (pendingNdefWriteRequest != null) {
-                val request = pendingNdefWriteRequest
-                val result = if (request != null) {
-                    writeNdefDataAndVerify(tag, request)
-                } else {
-                    uiString(R.string.copy_ndef_task_empty)
+                val request = synchronized(ndefWriteLock) {
+                    if (ndefWriteStarted) return@ReaderCallback
+                    pendingNdefWriteRequest?.also { ndefWriteStarted = true }
+                } ?: return@ReaderCallback
+                runOnUiThread { writeToolStatusMessage = uiString(R.string.copy_ndef_in_progress) }
+                val result = try {
+                    writeNdefData(tag, request)
+                } catch (e: Exception) {
+                    if (MifareClassicSession.isStaleTagException(e)) {
+                        uiString(R.string.bambu_nfc_retap_format, e.message.orEmpty())
+                    } else {
+                        uiString(R.string.ndef_write_failed_format, e.message.orEmpty())
+                    }
                 }
                 runOnUiThread {
+                    synchronized(ndefWriteLock) {
+                        pendingNdefWriteRequest = null
+                        ndefWriteStarted = false
+                    }
                     writeToolStatusMessage = result
-                    if (result.contains("成功") || result.contains("success", ignoreCase = true)) {
+                    refreshReaderModeForNdefWrite()
+                    val success = result == uiString(R.string.ndef_write_standard_success) ||
+                        result == uiString(R.string.ndef_write_m1_success)
+                    if (success) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                     } else {
                         playFeedbackTone(FeedbackTone.FAILURE)
                     }
-                    pendingNdefWriteRequest = null
                 }
             } else if (pendingClearFuid) {
                 val result = clearFuidAndResetTag(tag) { status ->
@@ -1075,6 +1111,7 @@ class MainActivity : ComponentActivity() {
         snapmakerTagEnabled = uiPrefs.getBoolean(KEY_SNAPMAKER_TAG_ENABLED, false)
         cloudConnectEnabled = uiPrefs.getBoolean(KEY_CLOUD_CONNECT_ENABLED, true)
         costEnabled = uiPrefs.getBoolean(KEY_COST_ENABLED, true)
+        ndefWriteEnabled = uiPrefs.getBoolean(KEY_NDEF_WRITE_ENABLED, true)
         uiScale = uiPrefs.getFloat(KEY_UI_SCALE, 1f)
         inventoryEnabled = uiPrefs.getBoolean(KEY_INVENTORY_ENABLED, true)
         autoDetectBrand = uiPrefs.getBoolean(KEY_AUTO_DETECT_BRAND, false)
@@ -1226,6 +1263,11 @@ class MainActivity : ComponentActivity() {
                         costEnabled = enabled
                         uiPrefs.edit().putBoolean(KEY_COST_ENABLED, enabled).apply()
                     },
+                    ndefWriteEnabled = ndefWriteEnabled,
+                    onNdefWriteEnabledChange = { enabled ->
+                        ndefWriteEnabled = enabled
+                        uiPrefs.edit().putBoolean(KEY_NDEF_WRITE_ENABLED, enabled).apply()
+                    },
                     uiScale = uiScale,
                     onUiScaleChange = { scale ->
                         uiScale = scale
@@ -1262,7 +1304,10 @@ class MainActivity : ComponentActivity() {
                     onCrealityClearTagData = {
                         crealityLastTagData = null
                     },
-                    onActiveRouteChange = { route -> currentActiveRoute = route },
+                    onActiveRouteChange = { route ->
+                        currentActiveRoute = route
+                        if (route != NDEF_WRITE_ROUTE) cancelPendingNdefWrite()
+                    },
                     readerBrand = readerBrand,
                     onReaderBrandChange = { brand ->
                         readerBrand = brand
@@ -1391,6 +1436,7 @@ class MainActivity : ComponentActivity() {
                     shareLoading = shareLoading,
                     writeStatusMessage = writeStatusMessage,
                     writeToolStatusMessage = writeToolStatusMessage,
+                    ndefWritePending = pendingNdefWriteRequest != null || musicLinkResolution != null,
                     writeInProgress = pendingWriteItem != null || pendingVerifyItem != null,
                     cModifyInProgress = pendingCModifyItem != null,
                     formatInProgress = pendingClearFuid,
@@ -1573,9 +1619,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildNfcReaderModeFlags(): Int {
-        var flags = NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
-            NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS or
-            NfcAdapter.FLAG_READER_NFC_A
+        var flags = NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS or NfcAdapter.FLAG_READER_NFC_A
+        if (pendingNdefWriteRequest == null) {
+            flags = flags or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+        }
         if (!nfcCompatibilityConfig.forceNfcAOnly) {
             flags = flags or
                 NfcAdapter.FLAG_READER_NFC_B or
@@ -1594,10 +1641,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshNfcReaderMode() {
+    private fun refreshNfcReaderMode(restart: Boolean = true) {
         val adapter = nfcAdapter ?: return
         if (!adapter.isEnabled) return
-        runCatching { adapter.disableReaderMode(this) }
+        if (restart) runCatching { adapter.disableReaderMode(this) }
         adapter.enableReaderMode(
             this,
             readerCallback,
@@ -2849,38 +2896,104 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun enqueueNdefWriteTask(request: NdefWriteRequest): String {
-        if (pendingWriteItem != null || pendingVerifyItem != null || pendingClearFuid || pendingCuidTest || pendingNdefWriteRequest != null) {
-            return uiString(R.string.write_finish_current_task_first)
+    private fun enqueueNdefWriteTask(request: NdefWriteRequest, resolvedMusic: NdefMusicTag? = null) {
+        if (musicLinkResolution != null || readingInProgress.get() || hasPendingNfcWriteOrMaintenanceTask()) {
+            writeToolStatusMessage = uiString(R.string.write_finish_current_task_first)
+            return
         }
 
         val validationError = validateNdefWriteRequest(request)
         if (validationError != null) {
             writeToolStatusMessage = validationError
-            return validationError
+            return
         }
 
-        pendingNdefWriteRequest = request
-        writeToolStatusMessage = uiString(R.string.write_ndef_ready)
-        return writeToolStatusMessage
+        val music = if (request.type == NdefWriteType.MUSIC) {
+            resolvedMusic ?: NdefMusicTag.parseInput(request.musicPlatform, request.musicInput) ?: run {
+                val link = NdefMusicTag.findShortLink(request.musicPlatform, request.musicInput)
+                if (link != null) {
+                    resolveMusicLinkForWrite(request, link)
+                } else {
+                    writeToolStatusMessage = uiString(R.string.ndef_validate_music_invalid)
+                }
+                return
+            }
+        } else {
+            null
+        }
+        val message = try {
+            buildNdefMessage(request, music)
+        } catch (e: Exception) {
+            writeToolStatusMessage = uiString(R.string.ndef_write_failed_generate_format, e.message.orEmpty())
+            return
+        }
+        synchronized(ndefWriteLock) { pendingNdefWriteRequest = PendingNdefWrite(request.type, message) }
+        writeToolStatusMessage = uiString(R.string.write_standard_ndef_ready)
+        refreshReaderModeForNdefWrite()
+    }
+
+    private fun resolveMusicLinkForWrite(request: NdefWriteRequest, link: URI) {
+        writeToolStatusMessage = uiString(R.string.ndef_music_resolving)
+        musicLinkResolution = lifecycleScope.launch {
+            val song = withContext(Dispatchers.IO) { NdefMusicTag.resolveShortLink(request.musicPlatform, link) }
+            musicLinkResolution = null
+            if (currentActiveRoute != NDEF_WRITE_ROUTE) return@launch
+            if (song == null) {
+                writeToolStatusMessage = uiString(R.string.ndef_music_resolve_failed)
+            } else {
+                enqueueNdefWriteTask(request, song)
+            }
+        }
+    }
+
+    private fun cancelPendingNdefWrite() {
+        musicLinkResolution?.let { resolution ->
+            resolution.cancel()
+            musicLinkResolution = null
+            writeToolStatusMessage = ""
+        }
+        synchronized(ndefWriteLock) {
+            if (ndefWriteStarted || pendingNdefWriteRequest == null) return
+            pendingNdefWriteRequest = null
+        }
+        writeToolStatusMessage = ""
+        refreshReaderModeForNdefWrite()
+    }
+
+    private fun refreshReaderModeForNdefWrite() {
+        if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+            refreshNfcReaderMode(restart = false)
+        }
     }
 
     private fun validateNdefWriteRequest(request: NdefWriteRequest): String? {
         return when (request.type) {
-            NdefWriteType.TEXT -> {
-                if (request.textContent.isBlank()) getString(R.string.ndef_validate_text_empty) else null
-            }
             NdefWriteType.URL -> {
                 if (request.url.isBlank()) getString(R.string.ndef_validate_url_empty) else null
             }
             NdefWriteType.PHONE -> {
                 if (request.phone.isBlank()) getString(R.string.ndef_validate_phone_empty) else null
             }
+            NdefWriteType.APP -> {
+                if (normalizeNdefAppPackageName(request.appPackageName) == null) {
+                    getString(R.string.ndef_validate_app_package_invalid)
+                } else {
+                    null
+                }
+            }
+            NdefWriteType.DEEP_LINK -> {
+                if (normalizeNdefDeepLink(request.deepLink) == null) {
+                    getString(R.string.ndef_validate_deep_link_invalid)
+                } else {
+                    null
+                }
+            }
+            NdefWriteType.MUSIC -> null
             NdefWriteType.WIFI -> {
-                when {
-                    request.wifiSsid.isBlank() -> getString(R.string.ndef_validate_wifi_ssid_empty)
-                    request.wifiSecurity.isBlank() -> getString(R.string.ndef_validate_wifi_security_empty)
-                    else -> null
+                when (validateWifiNdefCredentials(request.wifiSsid, request.wifiPassword, request.wifiSecurity)) {
+                    WifiNdefInputError.SSID -> getString(R.string.ndef_validate_wifi_ssid_invalid)
+                    WifiNdefInputError.PASSWORD -> getString(R.string.ndef_validate_wifi_password_invalid)
+                    null -> null
                 }
             }
         }
@@ -4065,112 +4178,113 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun writeNdefDataAndVerify(tag: Tag, request: NdefWriteRequest): String {
-        val message = try {
-            buildNdefMessage(request)
-        } catch (e: Exception) {
-            return uiString(R.string.ndef_write_failed_generate_format, e.message.orEmpty())
+    private fun writeNdefData(tag: Tag, request: PendingNdefWrite): String {
+        val message = request.message
+        val ndef = Ndef.get(tag)
+        if (ndef != null) {
+            return writeStandardNdef(ndef, message)
         }
-        val expectedBytes = message.toByteArray()
-        val mifareClassic = MifareClassic.get(tag)
 
-        return try {
-            if (mifareClassic != null) {
-                writeNdefByMifareClassicMappingAndVerify(mifareClassic, expectedBytes)
-            } else {
-                uiString(R.string.ndef_write_failed_no_mapping)
-            }
-        } catch (e: Exception) {
-            uiString(R.string.ndef_write_failed_format, e.message.orEmpty())
-        } finally {
-            try {
-                mifareClassic?.close()
-            } catch (_: Exception) {
+        val acceptsRawMifare = when (request.type) {
+            NdefWriteType.URL, NdefWriteType.PHONE -> true
+            NdefWriteType.APP, NdefWriteType.DEEP_LINK, NdefWriteType.WIFI, NdefWriteType.MUSIC -> false
+        }
+        if (acceptsRawMifare) {
+            val mifare = MifareClassic.get(tag)
+            if (mifare != null) {
+                try {
+                    return writeNdefByMifareClassicMappingAndVerify(mifare, message.toByteArray())
+                } finally {
+                    runCatching { mifare.close() }
+                }
             }
         }
+
+        val formatable = NdefFormatable.get(tag)
+            ?: return uiString(R.string.ndef_write_requires_compatible_tag)
+        formatable.use {
+            it.connect()
+            it.format(message)
+        }
+        return uiString(R.string.ndef_write_standard_success)
+    }
+
+    private fun writeStandardNdef(ndef: Ndef, message: NdefMessage): String {
+        if (!ndef.isWritable) return uiString(R.string.ndef_write_standard_read_only)
+
+        val expectedBytes = message.toByteArray()
+        if (expectedBytes.size > ndef.maxSize) {
+            return uiString(R.string.ndef_write_standard_capacity_format, expectedBytes.size, ndef.maxSize)
+        }
+        ndef.use {
+            it.connect()
+            it.writeNdefMessage(message)
+            if (it.ndefMessage?.toByteArray()?.contentEquals(expectedBytes) != true) {
+                return uiString(R.string.ndef_write_standard_verify_mismatch)
+            }
+        }
+        return uiString(R.string.ndef_write_standard_success)
     }
 
     private fun writeNdefByMifareClassicMappingAndVerify(
         mifare: MifareClassic,
         ndefPayload: ByteArray
     ): String {
-        val ffKey = ByteArray(6) { 0xFF.toByte() }
-        val tlv = buildNdefTlv(ndefPayload)
+        if (mifare.sectorCount <= 1) {
+            return uiString(R.string.ndef_write_m1_failed_sectors)
+        }
 
-        return try {
-            if (!mifare.isConnected) {
-                mifare.connect()
-            }
-            if (mifare.sectorCount <= 1) {
-                return uiString(R.string.ndef_write_m1_failed_sectors)
-            }
-
-            val dataBlocks = ArrayList<Int>()
+        val ffKeys = listOf(MifareClassic.KEY_DEFAULT)
+        val blocks = buildList {
             for (sector in 1 until mifare.sectorCount) {
-                val authOk = authenticateSectorWithRetry(
+                val startBlock = mifare.sectorToBlock(sector)
+                val dataBlockCount = mifare.getBlockCountInSector(sector) - 1
+                for (offset in 0 until dataBlockCount) {
+                    add(MifareNdefBlock(sector, startBlock + offset))
+                }
+            }
+        }
+        val tlv = buildNdefTlv(ndefPayload)
+        val result = writeMifareNdefTlv(
+            tlv = tlv,
+            blocks = blocks,
+            authenticateSector = { sector ->
+                val authentication = MifareClassicSession.authenticateSectorWithRetryDetailed(
                     mifare = mifare,
                     sectorIndex = sector,
-                    keysA = listOf(ffKey),
-                    keysB = listOf(ffKey)
+                    keysA = ffKeys,
+                    keysB = ffKeys,
+                    retryCount = nfcCompatibilityConfig.authRetryCount,
+                    reconnectDelayMs = nfcCompatibilityConfig.reconnectDelayMs,
+                    keyOrder = MifareClassicSession.KeyOrder.ALL_A_THEN_ALL_B,
+                    ensureConnectedBeforeAttempt = true,
+                    mifareTimeoutMs = nfcCompatibilityConfig.mifareTimeoutMs,
+                    postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs,
+                    throwOnStaleTag = true
                 )
-                if (!authOk) {
-                    return uiString(R.string.ndef_write_m1_failed_auth_format, sector)
+                if (authentication is MifareClassicSession.AuthResult.StaleTag) {
+                    throw TagLostException(authentication.message)
                 }
-                val startBlock = mifare.sectorToBlock(sector)
-                val blockCount = mifare.getBlockCountInSector(sector)
-                val trailerBlock = startBlock + blockCount - 1
-                for (offset in 0 until blockCount) {
-                    val blockIndex = startBlock + offset
-                    if (blockIndex == trailerBlock) continue
-                    dataBlocks.add(blockIndex)
-                }
+                authentication is MifareClassicSession.AuthResult.Success
+            },
+            writeBlock = { block, data, authenticate ->
+                writeBlockWithRetry(mifare, block, data, prepareBlock = authenticate)
+            },
+            readBlock = { block, authenticate ->
+                readBlockWithRetry(mifare, block, prepareBlock = authenticate)
             }
-
-            val capacity = dataBlocks.size * 16
-            if (tlv.size > capacity) {
-                return uiString(R.string.ndef_write_m1_failed_capacity_format, tlv.size, capacity)
-            }
-
-            val usedBlocks = ArrayList<Int>()
-            val skippedBlocks = ArrayList<Int>()
-            var writeOffset = 0
-            for (blockIndex in dataBlocks) {
-                if (writeOffset >= tlv.size) break
-                val blockData = ByteArray(16) { 0x00.toByte() }
-                val copyLen = minOf(16, tlv.size - writeOffset)
-                System.arraycopy(tlv, writeOffset, blockData, 0, copyLen)
-                if (!writeBlockWithRetry(mifare, blockIndex, blockData)) {
-                    skippedBlocks.add(blockIndex)
-                    continue
-                }
-                usedBlocks.add(blockIndex)
-                writeOffset += copyLen
-            }
-            if (writeOffset < tlv.size) {
-                val remain = tlv.size - writeOffset
-                return uiString(R.string.ndef_write_m1_failed_blocks_format, remain)
-            }
-
-            val readBack = ByteArray(tlv.size)
-            var readOffset = 0
-            for (blockIndex in usedBlocks) {
-                if (readOffset >= tlv.size) break
-                val block = readBlockWithRetry(mifare, blockIndex)
-                    ?: return uiString(R.string.ndef_write_m1_failed_verify_read_format, blockIndex)
-                val copyLen = minOf(16, tlv.size - readOffset)
-                System.arraycopy(block, 0, readBack, readOffset, copyLen)
-                readOffset += copyLen
-            }
-            if (!readBack.contentEquals(tlv)) {
-                return uiString(R.string.ndef_write_m1_failed_verify_mismatch)
-            }
-            if (skippedBlocks.isEmpty()) {
-                uiString(R.string.ndef_write_m1_success)
-            } else {
-                uiString(R.string.ndef_write_m1_success_skipped_format, skippedBlocks.joinToString(","))
-            }
-        } catch (e: Exception) {
-            uiString(R.string.ndef_write_m1_failed_exception_format, e.message.orEmpty())
+        )
+        return when (result) {
+            MifareNdefWriteResult.Success -> uiString(R.string.ndef_write_m1_success)
+            is MifareNdefWriteResult.InsufficientCapacity ->
+                uiString(R.string.ndef_write_m1_failed_capacity_format, tlv.size, result.capacity)
+            is MifareNdefWriteResult.AuthenticationFailed ->
+                uiString(R.string.ndef_write_m1_failed_auth_format, result.sector)
+            is MifareNdefWriteResult.BlockWriteFailed ->
+                uiString(R.string.ndef_write_m1_failed_block_format, result.block)
+            is MifareNdefWriteResult.BlockReadFailed ->
+                uiString(R.string.ndef_write_m1_failed_verify_read_format, result.block)
+            MifareNdefWriteResult.VerifyMismatch -> uiString(R.string.ndef_write_m1_failed_verify_mismatch)
         }
     }
 
@@ -4193,11 +4307,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun buildNdefMessage(request: NdefWriteRequest): NdefMessage {
+    private fun buildNdefMessage(request: NdefWriteRequest, music: NdefMusicTag?): NdefMessage {
         val record = when (request.type) {
-            NdefWriteType.TEXT -> {
-                NdefRecord.createTextRecord("zh", request.textContent.trim())
-            }
             NdefWriteType.URL -> {
                 val raw = request.url.trim()
                 val normalized = if (
@@ -4211,32 +4322,16 @@ class MainActivity : ComponentActivity() {
                 val normalized = if (raw.startsWith("tel:", ignoreCase = true)) raw else "tel:$raw"
                 NdefRecord.createUri(Uri.parse(normalized))
             }
-            NdefWriteType.WIFI -> {
-                val security = request.wifiSecurity.trim().uppercase(Locale.US).ifBlank { "WPA" }
-                val ssid = escapeWifiField(request.wifiSsid.trim())
-                val password = escapeWifiField(request.wifiPassword.trim())
-                val wifiText = buildString {
-                    append("WIFI:")
-                    append("T:").append(security).append(';')
-                    append("S:").append(ssid).append(';')
-                    if (password.isNotEmpty()) {
-                        append("P:").append(password).append(';')
-                    }
-                    append(';')
-                }
-                NdefRecord.createTextRecord("en", wifiText)
-            }
+            NdefWriteType.APP -> createNdefAppRecord(request.appPackageName)
+            NdefWriteType.DEEP_LINK -> return createNdefDeepLinkMessage(request.deepLink)
+            NdefWriteType.MUSIC -> return requireNotNull(music).toNdefMessage()
+            NdefWriteType.WIFI -> createWifiNdefRecord(
+                request.wifiSsid,
+                request.wifiPassword,
+                request.wifiSecurity
+            )
         }
         return NdefMessage(arrayOf(record))
-    }
-
-    private fun escapeWifiField(value: String): String {
-        return value
-            .replace("\\", "\\\\")
-            .replace(";", "\\;")
-            .replace(",", "\\,")
-            .replace(":", "\\:")
-            .replace("\"", "\\\"")
     }
 
     private fun verifyTagAgainstDump(tag: Tag, item: ShareTagItem): String {
@@ -5057,13 +5152,15 @@ class MainActivity : ComponentActivity() {
     private fun writeBlockWithRetry(
         mifare: MifareClassic,
         blockIndex: Int,
-        data: ByteArray
+        data: ByteArray,
+        prepareBlock: (() -> Boolean)? = null
     ): Boolean {
         for (attempt in 0..nfcCompatibilityConfig.blockRetryCount) {
             try {
-                if (!ensureMifareClassicConnected(mifare)) {
+                if (!ensureMifareClassicConnected(mifare, throwOnStaleTag = prepareBlock != null)) {
                     continue
                 }
+                if (prepareBlock != null && !prepareBlock()) return false
                 if (nfcCompatibilityConfig.interBlockDelayMs > 0) {
                     Thread.sleep(nfcCompatibilityConfig.interBlockDelayMs)
                 }
@@ -5076,7 +5173,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val readBack = try {
                     mifare.readBlock(blockIndex)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (prepareBlock != null && MifareClassicSession.isStaleTagException(e)) throw e
                     null
                 }?.let { raw ->
                     when {
@@ -5088,10 +5186,11 @@ class MainActivity : ComponentActivity() {
                 if (readBack != null && readBack.contentEquals(data)) {
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (prepareBlock != null && MifareClassicSession.isStaleTagException(e)) throw e
                 if (!mifare.isConnected) {
-                    reconnectMifareClassic(mifare)
-                    return false
+                    reconnectMifareClassic(mifare, throwOnStaleTag = prepareBlock != null)
+                    if (prepareBlock == null) return false
                 }
             }
         }
@@ -5110,41 +5209,46 @@ class MainActivity : ComponentActivity() {
 
     private fun readBlockWithRetry(
         mifare: MifareClassic,
-        blockIndex: Int
+        blockIndex: Int,
+        prepareBlock: (() -> Boolean)? = null
     ): ByteArray? {
         for (attempt in 0..nfcCompatibilityConfig.blockRetryCount) {
             try {
-                if (!ensureMifareClassicConnected(mifare)) {
+                if (!ensureMifareClassicConnected(mifare, throwOnStaleTag = prepareBlock != null)) {
                     continue
                 }
+                if (prepareBlock != null && !prepareBlock()) return null
                 val raw = mifare.readBlock(blockIndex)
                 return when {
                     raw.size == 16 -> raw
                     raw.size > 16 -> raw.copyOf(16)
                     else -> null
                 }
-            } catch (_: Exception) {
-                reconnectMifareClassic(mifare)
+            } catch (e: Exception) {
+                if (prepareBlock != null && MifareClassicSession.isStaleTagException(e)) throw e
+                reconnectMifareClassic(mifare, throwOnStaleTag = prepareBlock != null)
             }
         }
         return null
     }
 
-    private fun ensureMifareClassicConnected(mifare: MifareClassic): Boolean {
+    private fun ensureMifareClassicConnected(mifare: MifareClassic, throwOnStaleTag: Boolean = false): Boolean {
         return MifareClassicSession.ensureConnected(
             mifare = mifare,
             reconnectDelayMs = nfcCompatibilityConfig.reconnectDelayMs,
             mifareTimeoutMs = nfcCompatibilityConfig.mifareTimeoutMs,
-            postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs
+            postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs,
+            throwOnStaleTag = throwOnStaleTag
         )
     }
 
-    private fun reconnectMifareClassic(mifare: MifareClassic): Boolean {
+    private fun reconnectMifareClassic(mifare: MifareClassic, throwOnStaleTag: Boolean = false): Boolean {
         return MifareClassicSession.reconnect(
             mifare = mifare,
             reconnectDelayMs = nfcCompatibilityConfig.reconnectDelayMs,
             mifareTimeoutMs = nfcCompatibilityConfig.mifareTimeoutMs,
-            postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs
+            postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs,
+            throwOnStaleTag = throwOnStaleTag
         )
     }
 

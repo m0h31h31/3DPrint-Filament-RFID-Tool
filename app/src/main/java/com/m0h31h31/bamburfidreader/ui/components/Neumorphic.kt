@@ -221,7 +221,8 @@ fun NeuTextField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    singleLine: Boolean = true
+    singleLine: Boolean = true,
+    enabled: Boolean = true
 ) {
     val uiStyle = LocalAppUiStyle.current
     if (uiStyle == AppUiStyle.MIUIX || uiStyle.isModernWorkbenchStyle()) {
@@ -229,6 +230,7 @@ fun NeuTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
+            enabled = enabled,
             label = { Text(label) },
             modifier = modifier,
             shape = if (uiStyle.isModernWorkbenchStyle()) ModernInnerShape else MaterialTheme.shapes.medium,
@@ -250,6 +252,7 @@ fun NeuTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
+            enabled = enabled,
             label = { Text(label) },
             modifier = modifier.neuCard(
                 shape = NeuInnerShape,

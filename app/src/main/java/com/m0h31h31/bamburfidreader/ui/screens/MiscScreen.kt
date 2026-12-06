@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -194,6 +196,8 @@ private fun ModernMiscScreen(
     onCloudConnectEnabledChange: (Boolean) -> Unit,
     costEnabled: Boolean,
     onCostEnabledChange: (Boolean) -> Unit,
+    ndefWriteEnabled: Boolean,
+    onNdefWriteEnabledChange: (Boolean) -> Unit,
     uiScale: Float,
     onUiScaleChange: (Float) -> Unit,
     inventoryEnabled: Boolean,
@@ -484,6 +488,18 @@ private fun ModernMiscScreen(
                 title = stringResource(R.string.misc_modern_section_features),
                 icon = com.m0h31h31.bamburfidreader.ui.components.AppIcons.GridView
             ) {
+                val writeTabLabel = stringResource(R.string.settings_show_write_tab)
+                ModernSettingRow(
+                    title = writeTabLabel,
+                    subtitle = stringResource(R.string.settings_show_write_tab_desc)
+                ) {
+                    AppSwitch(
+                        checked = ndefWriteEnabled,
+                        onCheckedChange = onNdefWriteEnabledChange,
+                        modifier = Modifier.semantics { contentDescription = writeTabLabel }
+                    )
+                }
+                ModernDivider()
                 ModernSettingRow(
                     title = stringResource(R.string.config_bambu_feature),
                     subtitle = stringResource(R.string.config_bambu_feature_desc)
@@ -1472,6 +1488,8 @@ fun MiscScreen(
     onCloudConnectEnabledChange: (Boolean) -> Unit = {},
     costEnabled: Boolean = false,
     onCostEnabledChange: (Boolean) -> Unit = {},
+    ndefWriteEnabled: Boolean = true,
+    onNdefWriteEnabledChange: (Boolean) -> Unit = {},
     uiScale: Float = 1f,
     onUiScaleChange: (Float) -> Unit = {},
     selfTagCount: Int = 0,
@@ -1704,6 +1722,8 @@ fun MiscScreen(
             onCloudConnectEnabledChange = onCloudConnectEnabledChange,
             costEnabled = costEnabled,
             onCostEnabledChange = onCostEnabledChange,
+            ndefWriteEnabled = ndefWriteEnabled,
+            onNdefWriteEnabledChange = onNdefWriteEnabledChange,
             uiScale = uiScale,
             onUiScaleChange = onUiScaleChange,
             inventoryEnabled = inventoryEnabled,
@@ -2244,6 +2264,30 @@ fun MiscScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val writeTabLabel = stringResource(R.string.settings_show_write_tab)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(text = writeTabLabel)
+                                Text(
+                                    text = stringResource(R.string.settings_show_write_tab_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            AppSwitch(
+                                checked = ndefWriteEnabled,
+                                onCheckedChange = onNdefWriteEnabledChange,
+                                modifier = Modifier.semantics { contentDescription = writeTabLabel }
+                            )
                         }
 
                         Row(

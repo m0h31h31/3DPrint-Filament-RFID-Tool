@@ -101,13 +101,14 @@ object MifareClassicSession {
         reconnectAfterFailedAttempt: Boolean = false,
         mifareTimeoutMs: Int = 0,
         postConnectDelayMs: Long = 0L,
+        throwOnStaleTag: Boolean = false,
         appendLog: (String, String) -> Unit = { _, _ -> }
     ): AuthResult {
         var lastFailure = ""
         for (attempt in 0..retryCount) {
             if (
                 ensureConnectedBeforeAttempt &&
-                !ensureConnected(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, appendLog)
+                !ensureConnected(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, throwOnStaleTag, appendLog)
             ) {
                 lastFailure = "sector $sectorIndex connect failed"
                 continue
@@ -132,7 +133,7 @@ object MifareClassicSession {
                 KeyOrder.INTERLEAVED_BY_INDEX -> {
                     if (attempt < retryCount && reconnectAfterFailedAttempt) {
                         appendLog("D", "sector $sectorIndex auth failed, reconnect retry ${attempt + 1}")
-                        if (!reconnect(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, appendLog)) {
+                        if (!reconnect(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, throwOnStaleTag, appendLog)) {
                             lastFailure = "sector $sectorIndex reconnect failed"
                         }
                     }
@@ -140,7 +141,7 @@ object MifareClassicSession {
 
                 KeyOrder.ALL_A_THEN_ALL_B -> {
                     if (attempt < retryCount) {
-                        if (!reconnect(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, appendLog)) {
+                        if (!reconnect(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, throwOnStaleTag, appendLog)) {
                             lastFailure = "sector $sectorIndex reconnect failed"
                         }
                     }
@@ -155,13 +156,14 @@ object MifareClassicSession {
         reconnectDelayMs: Long,
         mifareTimeoutMs: Int = 0,
         postConnectDelayMs: Long = 0L,
+        throwOnStaleTag: Boolean = false,
         appendLog: (String, String) -> Unit = { _, _ -> }
     ): Boolean {
         return if (mifare.isConnected) {
             applyTimeout(mifare, mifareTimeoutMs, appendLog)
             true
         } else {
-            reconnect(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, appendLog)
+            reconnect(mifare, reconnectDelayMs, mifareTimeoutMs, postConnectDelayMs, throwOnStaleTag, appendLog)
         }
     }
 
@@ -170,12 +172,14 @@ object MifareClassicSession {
         reconnectDelayMs: Long,
         mifareTimeoutMs: Int = 0,
         postConnectDelayMs: Long = 0L,
+        throwOnStaleTag: Boolean = false,
         appendLog: (String, String) -> Unit = { _, _ -> }
     ): Boolean {
         return try {
             try {
                 mifare.close()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (throwOnStaleTag && isStaleTagException(e)) throw e
             }
             Thread.sleep(reconnectDelayMs)
             mifare.connect()
@@ -183,6 +187,7 @@ object MifareClassicSession {
             Thread.sleep(if (postConnectDelayMs > 0) postConnectDelayMs else reconnectDelayMs)
             true
         } catch (e: Exception) {
+            if (throwOnStaleTag && isStaleTagException(e)) throw e
             appendLog("W", "reconnect failed: ${e.javaClass.simpleName}: ${e.message}")
             false
         }

@@ -253,22 +253,47 @@
 
     <string name="write_intro">This page is unrelated to filament data. It writes custom data to tags for extra use cases. It can also write other data to official Bambu tags, but you usually need to run Format Tag first.</string>
     <string name="write_type">Write Type</string>
-    <string name="write_type_text">Text</string>
     <string name="write_type_url">Web</string>
     <string name="write_type_phone">Phone</string>
-    <string name="write_text_label">Text Content</string>
-    <string name="write_text_hint">Example: Hello NFC / Device ID / Notes</string>
+    <string name="write_type_wifi">Wi-Fi</string>
+    <string name="write_type_app">Open App</string>
+    <string name="write_type_deep_link">Custom Deep Link</string>
+    <string name="write_type_music">Music</string>
+    <string name="write_music_platform_netease">NetEase Cloud Music</string>
+    <string name="write_music_platform_qq">QQ Music</string>
+    <string name="write_music_platform_kugou">Kugou Music</string>
+    <string name="write_music_platform_qishui">Qishui Music</string>
     <string name="write_url_label">Website URL</string>
-    <string name="write_url_hint">Example: https://example.com</string>
+    <string name="write_url_hint">Enter a web address such as https://example.com. Return to the home screen after writing and tap the tag again. The phone may ask you to open the link.</string>
     <string name="write_phone_label">Phone Number</string>
-    <string name="write_phone_hint">Example: +8613812345678</string>
+    <string name="write_phone_hint">Enter the phone number with its country and area codes if needed, such as +8613812345678. On supported phones, tapping the tag opens the dialer for you to confirm the call.</string>
+    <string name="write_app_package_label">App Package Name</string>
+    <string name="write_app_package_hint">Enter the package name of the installed Android app, such as com.android.settings. Return to the home screen after writing and tap the tag again to request that the phone open the app.</string>
+    <string name="write_app_package_steps_title">Find the app package name</string>
+    <string name="write_app_package_step_open">Touch and hold the app icon on the home screen, then tap App info.</string>
+    <string name="write_app_package_step_details">Tap the More button (⋮) at the upper right, then select App details.</string>
+    <string name="write_app_package_step_copy">Tap Copy app package name, then return to this page and paste it.</string>
+    <string name="write_app_package_steps_note">Menu names may vary by phone.</string>
+    <string name="write_deep_link_label">URL Scheme link</string>
+    <string name="write_deep_link_hint">Ask AI to help find a deep link, or search for “app name + URL Scheme + feature”. Paste the full link. After writing, return to the home screen and tap the tag again. The scanning phone needs this tool and the target app.</string>
+    <string name="write_deep_link_examples">Tap an example to fill in the field</string>
+    <string name="write_deep_link_example_bilibili">Bilibili · Video</string>
+    <string name="write_deep_link_example_douyin">Douyin · Creator profile</string>
+    <string name="write_deep_link_example_bilibili_uri" translatable="false">bilibili://video/BV1MGpE64EAb</string>
+    <string name="write_deep_link_example_douyin_uri" translatable="false">snssdk1128://user/profile/67402495451</string>
+    <string name="write_music_link_label">Song link or share text</string>
+    <string name="write_music_hint">Choose a music platform and paste a link to a single song or the share text containing it. NetEase Cloud Music also accepts a song ID. Return to the home screen after writing and tap the tag again. The scanning phone needs this tool and the selected music app. Playback depends on the app.</string>
     <string name="write_wifi_ssid">WiFi Name (SSID)</string>
     <string name="write_wifi_password">WiFi Password</string>
     <string name="write_wifi_security">Security Type</string>
-    <string name="write_wifi_hint">Hint: fill SSID, password can be empty for open networks, and security can be WPA/WEP/NONE. WiFi will be written as an NDEF text record in WIFI:... format.</string>
+    <string name="write_wifi_security_wpa2">WPA2 Personal</string>
+    <string name="write_wifi_security_wpa">WPA Personal</string>
+    <string name="write_wifi_security_open">Open network</string>
+    <string name="write_wifi_hint">Enter the Wi-Fi network name and select its security type. Enter the password unless the network is open. Use an NDEF tag. Return to the home screen after writing, tap the tag again, and confirm the connection if prompted.</string>
     <string name="write_start">Start Writing (tap tag to run)</string>
     <string name="write_finish_current_task_first">Finish the current tap task first</string>
     <string name="write_ndef_ready">NDEF write ready: keep the target tag steady on the NFC area until writing and verification finish.</string>
+    <string name="write_standard_ndef_ready">Hold a compatible NFC tag near your phone and keep it still until writing finishes.</string>
 
     <string name="misc_read_all_sectors">Read all sector data and save files</string>
     <string name="misc_ui_style">UI style</string>
@@ -352,6 +377,8 @@
     <string name="config_global_nfc_listener_desc">When off, normal tag reads only run on the Reader page; manual write, format, and test tasks still work.</string>
     <string name="config_inventory_feature">Inventory &amp; Data</string>
     <string name="config_inventory_feature_desc">Enable to show inventory and data pages</string>
+    <string name="settings_show_write_tab">Show Write tab</string>
+    <string name="settings_show_write_tab_desc">Explore fun ways to use NFC tags with NDEF writing.</string>
     <string name="config_auto_share_tag_desc">Automatically upload to shared server after reading full Bambu/Creality data</string>
     <string name="config_hide_copied_tags">Hide Copied Tags</string>
     <string name="config_hide_copied_tags_desc">Hide tags that have been successfully copied</string>
@@ -714,10 +741,16 @@
     <!-- NDEF write -->
     <string name="ndef_write_failed_generate_format">NDEF write failed: message generation error %1$s</string>
     <string name="ndef_write_failed_no_mapping">NDEF write failed: tag does not support MIFARE Classic direct mapping</string>
+    <string name="ndef_write_requires_compatible_tag">This phone cannot write standard NDEF to this tag. Use a compatible NFC tag.</string>
+    <string name="ndef_write_standard_success">NDEF write successful.</string>
+    <string name="ndef_write_standard_read_only">NDEF write failed because the tag is read-only.</string>
+    <string name="ndef_write_standard_capacity_format">NDEF write failed. The message needs %1$d bytes, and the tag holds only %2$d bytes.</string>
+    <string name="ndef_write_standard_verify_mismatch">NDEF write failed because the data read back did not match the data written.</string>
     <string name="ndef_write_failed_format">NDEF write failed: %1$s</string>
     <string name="ndef_write_m1_failed_sectors">NDEF write failed: M1 card has insufficient sectors</string>
     <string name="ndef_write_m1_failed_auth_format">NDEF write failed: M1 mapping auth failed (sector %1$d, FF key required)</string>
     <string name="ndef_write_m1_failed_capacity_format">NDEF write failed: M1 mapping capacity insufficient (need %1$d bytes, max %2$d bytes)</string>
+    <string name="ndef_write_m1_failed_block_format">NDEF write failed. Could not write to M1 block %1$d. Move the tag away, then tap it again.</string>
     <string name="ndef_write_m1_failed_blocks_format">NDEF write failed: not enough M1 mapping blocks, %1$d bytes unwritten</string>
     <string name="ndef_write_m1_failed_verify_read_format">NDEF write failed: M1 mapping verify read block %1$d failed</string>
     <string name="ndef_write_m1_failed_verify_mismatch">NDEF write failed: M1 mapping post-write verify mismatch</string>
@@ -726,11 +759,19 @@
     <string name="ndef_write_m1_failed_exception_format">NDEF write failed: M1 mapping exception %1$s</string>
 
     <!-- NDEF input validation -->
-    <string name="ndef_validate_text_empty">Enter text content to write</string>
     <string name="ndef_validate_url_empty">Enter a website URL</string>
     <string name="ndef_validate_phone_empty">Enter a phone number</string>
     <string name="ndef_validate_wifi_ssid_empty">Enter the WiFi name (SSID)</string>
+    <string name="ndef_validate_wifi_ssid_invalid">Enter a Wi-Fi network name (SSID) that is 1–32 bytes long.</string>
+    <string name="ndef_validate_wifi_password_invalid">Enter a Wi-Fi password with 8–63 ASCII characters or a 64-digit hexadecimal key.</string>
     <string name="ndef_validate_wifi_security_empty">Enter the WiFi security type (WPA/WEP/NONE)</string>
+    <string name="ndef_validate_app_package_invalid">Enter a valid Android app package name.</string>
+    <string name="ndef_validate_deep_link_invalid">Enter a valid deep link, including its URL scheme.</string>
+    <string name="ndef_deep_link_open_failed">No app could open this link. Make sure a compatible target app is installed.</string>
+    <string name="ndef_validate_music_invalid">Paste a valid single-song share link for the selected music platform. NetEase Cloud Music also accepts a song ID.</string>
+    <string name="ndef_music_resolving">Resolving the song link…</string>
+    <string name="ndef_music_resolve_failed">Could not resolve the song link. Check your connection or use the full song link.</string>
+    <string name="ndef_music_open_failed">Could not open %1$s. Make sure a version that supports the song link is installed.</string>
 
     <!-- Creality write -->
     <string name="creality_write_failed_no_mifare">Write failed: MIFARE Classic not supported</string>
