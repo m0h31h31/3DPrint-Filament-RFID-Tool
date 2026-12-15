@@ -1,6 +1,7 @@
 package com.m0h31h31.bamburfidreader.utils
 
 import android.content.Context
+import kotlinx.coroutines.sync.withLock
 import com.m0h31h31.bamburfidreader.RawTagReadData
 import com.m0h31h31.bamburfidreader.logging.logDebug
 import org.json.JSONArray
@@ -25,9 +26,10 @@ object TagShareUploader {
 
     private fun getUploadedUids(context: Context): MutableSet<String> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getStringSet(KEY_UPLOADED_UIDS, emptySet())!!.toMutableSet()
+        return prefs.getStringSet(KEY_UPLOADED_UIDS, emptySet()).orEmpty().toMutableSet()
     }
 
+    @Synchronized
     private fun markUploaded(context: Context, uid: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val set = getUploadedUids(context)
@@ -73,7 +75,12 @@ object TagShareUploader {
      * 上传标签原始数据（拓竹 / 快造通用）：发送 brand、uid、blocks、keys、device_id。
      * 若本地已记录该 UID 上传成功（或服务端已有），直接跳过，避免冗余请求。
      */
-    suspend fun uploadRawTag(context: Context, brand: String, rawData: RawTagReadData): Boolean {
+    private val uploadLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun uploadRawTag(context: Context, brand: String, rawData: RawTagReadData): Boolean =
+        uploadLock.withLock { uploadOnce(context, brand, rawData) }
+
+    private suspend fun uploadOnce(context: Context, brand: String, rawData: RawTagReadData): Boolean {
         val uid = rawData.uidHex.uppercase().trim()
         if (uid in getUploadedUids(context)) {
             logDebug("TagShareUploader: uid=$uid 已上传过，跳过")

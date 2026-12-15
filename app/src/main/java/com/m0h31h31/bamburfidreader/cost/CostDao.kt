@@ -1,6 +1,8 @@
 package com.m0h31h31.bamburfidreader.cost
 
 import android.content.ContentValues
+import android.database.sqlite.SQLiteException
+import androidx.core.database.sqlite.transaction
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudTaskMaterial
 import com.m0h31h31.bamburfidreader.data.COST_CONFIG_TABLE
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
@@ -12,6 +14,11 @@ import org.json.JSONObject
 
 /** 费用模块的本地读写。金额「分」。 */
 class CostDao(private val dbHelper: FilamentDbHelper) {
+
+    /** All related changes must commit or roll back together, including batch updates. */
+    fun transaction(change: () -> Unit) {
+        dbHelper.writableDatabase.transaction { change() }
+    }
 
     // ---- 配置 ----
     fun loadConfig(): CostConfig {
@@ -123,7 +130,7 @@ class CostDao(private val dbHelper: FilamentDbHelper) {
         // 保留已有 order_id / cover_path:用 REPLACE 会丢字段,故先 update 再 insert。
         val db = dbHelper.writableDatabase
         val updated = db.update(PRINT_TASK_TABLE, cv, "id=?", arrayOf(task.id.toString()))
-        if (updated == 0) db.insert(PRINT_TASK_TABLE, null, cv)
+        if (updated == 0) db.insertOrThrow(PRINT_TASK_TABLE, null, cv)
     }
 
     fun updateTaskCoverPath(id: Long, path: String) {
@@ -147,10 +154,7 @@ class CostDao(private val dbHelper: FilamentDbHelper) {
     fun setTasksHidden(taskIds: List<Long>, hidden: Boolean) {
         if (taskIds.isEmpty()) return
         val cv = ContentValues().apply { put("hidden", if (hidden) 1 else 0) }
-        val placeholders = taskIds.joinToString(",") { "?" }
-        dbHelper.writableDatabase.update(
-            PRINT_TASK_TABLE, cv, "id IN ($placeholders)", taskIds.map { it.toString() }.toTypedArray()
-        )
+        updateTasks(taskIds, cv)
     }
 
     fun loadTasks(): List<PrintTaskRow> {
@@ -216,7 +220,7 @@ class CostDao(private val dbHelper: FilamentDbHelper) {
             put("note", "")
             put("created_at", System.currentTimeMillis())
         }
-        val orderId = db.insert(PRINT_ORDER_TABLE, null, cv)
+        val orderId = db.insertOrThrow(PRINT_ORDER_TABLE, null, cv)
         if (orderId > 0) setTasksOrder(taskIds, orderId)
         return orderId
     }
@@ -227,8 +231,23 @@ class CostDao(private val dbHelper: FilamentDbHelper) {
         val cv = ContentValues().apply {
             if (orderId == null) putNull("order_id") else put("order_id", orderId)
         }
-        val placeholders = taskIds.joinToString(",") { "?" }
-        db.update(PRINT_TASK_TABLE, cv, "id IN ($placeholders)", taskIds.map { it.toString() }.toTypedArray())
+        if (orderId != null) {
+            db.rawQuery("SELECT 1 FROM $PRINT_ORDER_TABLE WHERE id=?", arrayOf(orderId.toString())).use {
+                if (!it.moveToFirst()) throw SQLiteException("Target order no longer exists")
+            }
+        }
+        updateTasks(taskIds, cv, requireStandalone = orderId != null)
+    }
+
+    private fun updateTasks(taskIds: List<Long>, values: ContentValues, requireStandalone: Boolean = false) {
+        val db = dbHelper.writableDatabase
+        // Keep bulk edits below the SQLite variable limit on older versions of Android.
+        for (ids in taskIds.distinct().chunked(500)) {
+            val placeholders = ids.joinToString(",") { "?" }
+            val selection = "id IN ($placeholders)" + if (requireStandalone) " AND order_id IS NULL" else ""
+            val count = db.update(PRINT_TASK_TABLE, values, selection, ids.map { it.toString() }.toTypedArray())
+            if (count != ids.size) throw SQLiteException("Task selection changed")
+        }
     }
 
     fun setOrderCharge(orderId: Long, cents: Long) {

@@ -38,6 +38,7 @@ object NfcTagProcessor {
      * 用于从 share 目录文件做预览展示。
      */
     fun parseForPreview(
+        context: Context,
         rawBlocks: List<ByteArray?>,
         dbHelper: FilamentDbHelper?,
         filamentCache: HashMap<String, List<FilamentColorEntry>>? = null,
@@ -56,9 +57,8 @@ object NfcTagProcessor {
         val block12 = rawBlocks.getOrNull(12)
         val block16 = rawBlocks.getOrNull(16)
 
-        val ctx = dbHelper?.context
-        val parsedBlockData = parseBlocks(blocksForParsing, block12, block16, logger, ctx)
-        val displayData = buildDisplayData(parsedBlockData, dbHelper, logger, filamentCache = filamentCache)
+        val parsedBlockData = parseBlocks(blocksForParsing, block12, block16, logger, context)
+        val displayData = buildDisplayData(parsedBlockData, dbHelper, logger, context, filamentCache = filamentCache)
         val totalWeightGrams = extractWeightGrams(parsedBlockData.fields)
         val trayUidHex = rawBlocks.getOrNull(9)?.toHex().orEmpty()
 
@@ -86,6 +86,7 @@ object NfcTagProcessor {
      * 5. 组装 UI 需要的结果结构。
      */
     fun parseAndPersist(
+        context: Context,
         rawData: RawTagReadData,
         dbHelper: FilamentDbHelper?,
         defaultRemainingPercent: Float,
@@ -107,7 +108,7 @@ object NfcTagProcessor {
         val block12 = rawBlocks.getOrNull(12)
         val block16 = rawBlocks.getOrNull(16)
 
-        val parsedBlockData = parseBlocks(blocksForParsing, block12, block16, logger, dbHelper?.context)
+        val parsedBlockData = parseBlocks(blocksForParsing, block12, block16, logger, context)
 
         val totalWeightGrams = extractWeightGrams(parsedBlockData.fields)
 
@@ -143,7 +144,7 @@ object NfcTagProcessor {
         }
 
         // 解析显示字段（类型、颜色名、颜色代码、颜色展示方案）。
-        val displayData = buildDisplayData(parsedBlockData, dbHelper, logger)
+        val displayData = buildDisplayData(parsedBlockData, dbHelper, logger, context)
         val productionDate = findFieldValue(parsedBlockData.fields, "Block 12 Production Date")
         // 持久化库存详情，便于库存页与数据页直接查询展示。
         if (trayUidHex.isNotBlank()) {
@@ -195,7 +196,7 @@ private fun parseBlocks(
     block12: ByteArray?,
     block16: ByteArray?,
     logger: (String) -> Unit,
-    context: Context? = null
+    context: Context
 ): ParsedBlockData {
     val parsed = ArrayList<ParsedField>()
     var materialId = ""
@@ -246,7 +247,7 @@ private fun parseBlocks(
         normalizeColorValue(colorRgba).takeIf { it.isNotBlank() }?.let { colorValues.add(it) }
 
         toUInt16LE(block5, 4)?.let {
-            val grams = context?.getString(R.string.unit_grams) ?: "克"
+            val grams = context.getString(R.string.unit_grams)
             parsed.add(ParsedField("Block 5 Spool Weight", "$it $grams"))
         }
         parseDiameter(block5, context).takeIf { it.isNotBlank() }?.let {
@@ -261,12 +262,12 @@ private fun parseBlocks(
             parsed.add(
                 ParsedField(
                     "Block 6 Drying Temperature",
-                    "$it ℃"
+                    context.getString(R.string.reader_temperature_value, it)
                 )
             )
         }
         toUInt16LE(block6, 2)?.let {
-            val hours = context?.getString(R.string.unit_hours) ?: "小时"
+            val hours = context.getString(R.string.unit_hours)
             parsed.add(ParsedField("Block 6 Drying Time", "$it $hours"))
         }
         toUInt16LE(block6, 4)?.let {
@@ -277,12 +278,12 @@ private fun parseBlocks(
                 )
             )
         }
-        toUInt16LE(block6, 6)?.let { parsed.add(ParsedField("Block 6 Bed Temperature", "$it ℃")) }
+        toUInt16LE(block6, 6)?.let { parsed.add(ParsedField("Block 6 Bed Temperature", context.getString(R.string.reader_temperature_value, it))) }
         toUInt16LE(block6, 8)?.let {
             parsed.add(
                 ParsedField(
                     "Block 6 Max Hotend Temperature",
-                    "$it ℃"
+                    context.getString(R.string.reader_temperature_value, it)
                 )
             )
         }
@@ -290,7 +291,7 @@ private fun parseBlocks(
             parsed.add(
                 ParsedField(
                     "Block 6 Min Hotend Temperature",
-                    "$it ℃"
+                    context.getString(R.string.reader_temperature_value, it)
                 )
             )
         }
@@ -394,7 +395,7 @@ private fun buildDisplayData(
     parsedBlockData: ParsedBlockData,
     dbHelper: FilamentDbHelper?,
     logger: (String) -> Unit,
-    context: Context? = dbHelper?.context,
+    context: Context,
     filamentCache: HashMap<String, List<FilamentColorEntry>>? = null
 ): DisplayData {
     var type = ""
@@ -418,7 +419,7 @@ private fun buildDisplayData(
         if (entry != null) {
             type = entry.filaType
             detailedType = entry.filaDetailedType
-            colorName = entry.resolvedColorName()
+            colorName = entry.colorNameZh.ifBlank { entry.colorNameEn }
             colorNameEn = entry.colorNameEn
             filaColorCode = entry.filaColorCode
             colorCode = entry.colorCode
@@ -444,7 +445,7 @@ private fun buildDisplayData(
 
     val secondaryFields = buildSecondaryFields(parsedBlockData.fields, context).toMutableList()
     if (colorType.isNotBlank()) {
-        val colorTypeLabel = context?.getString(R.string.field_color_type) ?: "颜色类型"
+        val colorTypeLabel = context.getString(R.string.field_color_type)
         val colorTypeDisplay = localizeColorType(colorType, context)
         secondaryFields.add(0, ParsedField(colorTypeLabel, colorTypeDisplay))
     }
@@ -463,16 +464,15 @@ private fun buildDisplayData(
 }
 
 // 将内部解析字段映射为 UI 二级信息展示。
-private fun buildSecondaryFields(fields: List<ParsedField>, context: Context?): List<ParsedField> {
-    fun s(id: Int, fallback: String) = context?.getString(id) ?: fallback
+private fun buildSecondaryFields(fields: List<ParsedField>, context: Context): List<ParsedField> {
     val labelMap = linkedMapOf(
-        "Block 5 Spool Weight"          to s(R.string.field_spool_weight,      "耗材重量"),
-        "Block 5 Filament Diameter"     to s(R.string.field_filament_diameter, "耗材直径"),
-        "Block 6 Drying Temperature"    to s(R.string.field_drying_temp,       "烘干温度"),
-        "Block 6 Drying Time"           to s(R.string.field_drying_time,       "烘干时间"),
-        "Block 6 Max Hotend Temperature" to s(R.string.field_max_hotend_temp,  "喷嘴最高温度"),
-        "Block 6 Min Hotend Temperature" to s(R.string.field_min_hotend_temp,  "喷嘴最低温度"),
-        "Block 12 Production Date"      to s(R.string.field_production_date,   "生产日期")
+        "Block 5 Spool Weight"          to context.getString(R.string.field_spool_weight),
+        "Block 5 Filament Diameter"     to context.getString(R.string.field_filament_diameter),
+        "Block 6 Drying Temperature"    to context.getString(R.string.field_drying_temp),
+        "Block 6 Drying Time"           to context.getString(R.string.field_drying_time),
+        "Block 6 Max Hotend Temperature" to context.getString(R.string.field_max_hotend_temp),
+        "Block 6 Min Hotend Temperature" to context.getString(R.string.field_min_hotend_temp),
+        "Block 12 Production Date"      to context.getString(R.string.field_production_date)
     )
     val result = ArrayList<ParsedField>()
     for ((label, displayLabel) in labelMap) {
@@ -485,14 +485,15 @@ private fun buildSecondaryFields(fields: List<ParsedField>, context: Context?): 
 }
 
 // 将数据库中存储的中文颜色类型映射为本地化显示文本。
-private fun localizeColorType(raw: String, context: Context?): String {
-    if (context == null) return raw
-    return when (raw) {
-        "单色"  -> context.getString(R.string.color_type_single)
-        "多拼色" -> context.getString(R.string.color_type_multi)
-        "渐变色" -> context.getString(R.string.color_type_gradient)
-        else    -> raw
+internal fun localizeColorType(raw: String, context: Context): String {
+    // These are catalog keys from the imported dictionary, independent of the display language.
+    val label = when (raw.trim().lowercase(Locale.ROOT)) {
+        "单色", "單色", "single", "solid" -> R.string.color_type_single
+        "多色", "多拼色", "多色拼接", "multi", "multicolor" -> R.string.color_type_multi
+        "渐变色", "漸變色", "漸層色", "gradient" -> R.string.color_type_gradient
+        else -> return raw
     }
+    return context.getString(label)
 }
 
 // 查询 filaments 表，按 materialId + 颜色数量（可选）定位候选项。
@@ -617,7 +618,7 @@ private fun trimPadding(bytes: ByteArray): ByteArray {
 }
 
 // 解析耗材直径，兼容 float32 / float64 两种编码方式。
-private fun parseDiameter(block5: ByteArray, context: Context? = null): String {
+private fun parseDiameter(block5: ByteArray, context: Context): String {
     if (block5.size < 12) return ""
     val trailingZeros = block5.copyOfRange(12, 16).all { it == 0.toByte() }
     val diameter = if (trailingZeros) {
@@ -625,8 +626,7 @@ private fun parseDiameter(block5: ByteArray, context: Context? = null): String {
     } else {
         toFloat64LE(block5, 8) ?: return ""
     }
-    val mm = context?.getString(R.string.unit_mm) ?: "毫米"
-    return String.format(Locale.US, "%.3f $mm", diameter)
+    return context.getString(R.string.filament_diameter_precise, diameter, context.getString(R.string.unit_mm))
 }
 
 // 规范化生产日期格式：YYYY_MM_DD_HH_MM -> YYYY-MM-DD HH:MM。

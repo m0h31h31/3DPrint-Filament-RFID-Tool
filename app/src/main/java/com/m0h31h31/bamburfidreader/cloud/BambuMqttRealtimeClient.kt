@@ -1,5 +1,7 @@
 package com.m0h31h31.bamburfidreader.cloud
 
+import android.os.Handler
+import android.os.Looper
 import org.eclipse.paho.client.mqttv3.IMqttActionListener
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.IMqttToken
@@ -19,7 +21,7 @@ class BambuMqttRealtimeClient(
     private val onStatus: (BambuPrinterRealtimeStatus) -> Unit,
     private val onConnectionState: (BambuMqttConnectionState, String) -> Unit
 ) {
-    private var client: MqttAsyncClient? = null
+    @Volatile private var client: MqttAsyncClient? = null
 
     fun start() {
         val cleanDeviceIds = deviceIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -34,6 +36,12 @@ class BambuMqttRealtimeClient(
         mqttClient.setCallback(
             object : MqttCallbackExtended {
                 override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                    // Paho rejects close() while connecting and disconnect() on the callback
+                    // thread. A stopped client that finishes connecting must not subscribe.
+                    if (client !== mqttClient) {
+                        Handler(Looper.getMainLooper()).post { closeClient(mqttClient) }
+                        return
+                    }
                     onConnectionState(BambuMqttConnectionState.CONNECTED, "")
                     cleanDeviceIds.forEach { deviceId ->
                         subscribeToReport(mqttClient, deviceId)
@@ -46,6 +54,7 @@ class BambuMqttRealtimeClient(
                 }
 
                 override fun messageArrived(topic: String?, message: MqttMessage?) {
+                    if (client !== mqttClient) return
                     val deviceId = topic?.substringAfter("device/")?.substringBefore("/report").orEmpty()
                     val payload = message?.payload?.toString(StandardCharsets.UTF_8).orEmpty()
                     BambuMqttStatusParser.parseReport(deviceId, payload)?.let(onStatus)
@@ -70,6 +79,10 @@ class BambuMqttRealtimeClient(
                 override fun onSuccess(asyncActionToken: IMqttToken?) = Unit
 
                 override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                    if (client !== mqttClient) {
+                        Handler(Looper.getMainLooper()).post { closeClient(mqttClient) }
+                        return
+                    }
                     onConnectionState(BambuMqttConnectionState.FAILED, exception?.message.orEmpty())
                 }
             }
@@ -79,15 +92,13 @@ class BambuMqttRealtimeClient(
     fun stop() {
         val mqttClient = client
         client = null
-        runCatching {
-            if (mqttClient?.isConnected == true) {
-                mqttClient.disconnect()
-            }
-        }
-        runCatching {
-            mqttClient?.close()
-        }
+        if (mqttClient != null) closeClient(mqttClient)
         onConnectionState(BambuMqttConnectionState.DISCONNECTED, "")
+    }
+
+    private fun closeClient(mqttClient: MqttAsyncClient) {
+        runCatching { if (mqttClient.isConnected) mqttClient.disconnect() }
+        runCatching { mqttClient.close() }
     }
 
     private fun subscribeToReport(client: MqttAsyncClient, deviceId: String) {

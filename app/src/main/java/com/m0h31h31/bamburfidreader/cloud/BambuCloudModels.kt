@@ -1,5 +1,8 @@
 package com.m0h31h31.bamburfidreader.cloud
 
+import androidx.annotation.StringRes
+import com.m0h31h31.bamburfidreader.R
+
 data class BambuCloudTokens(
     val accessToken: String,
     val refreshToken: String,
@@ -223,27 +226,40 @@ sealed class BambuCloudRepositoryResult {
         val message: String
     ) : BambuCloudRepositoryResult()
     data class Failure(
-        val message: String,
-        val loginFailureReason: BambuCloudLoginFailureReason? = null
+        val message: String = "",
+        val loginFailureReason: BambuCloudLoginFailureReason? = null,
+        @get:StringRes val reasonId: Int = R.string.cloud_error_retry
     ) : BambuCloudRepositoryResult()
 }
 
 sealed class BambuCloudPrinterResult {
     data class Success(val printers: List<BambuCloudPrinter>) : BambuCloudPrinterResult()
-    data class Failure(val message: String) : BambuCloudPrinterResult()
+    data class Failure(
+        val message: String = "",
+        @get:StringRes val reasonId: Int = R.string.cloud_error_retry
+    ) : BambuCloudPrinterResult()
 }
 
 sealed class BambuCloudFilamentResult {
     data class Success(val filaments: List<BambuCloudFilament>) : BambuCloudFilamentResult()
-    data class Failure(val message: String) : BambuCloudFilamentResult()
+    data class Failure(
+        val message: String = "",
+        @get:StringRes val reasonId: Int = R.string.cloud_error_retry
+    ) : BambuCloudFilamentResult()
 }
 
 sealed class BambuCloudFilamentMutationResult {
     data object Success : BambuCloudFilamentMutationResult()
-    data class Failure(val message: String) : BambuCloudFilamentMutationResult()
+    data class Failure(
+        val message: String = "",
+        @get:StringRes val reasonId: Int = R.string.cloud_error_retry
+    ) : BambuCloudFilamentMutationResult()
 }
 
 sealed class BambuCloudTaskResult {
     data class Success(val page: BambuCloudTaskPage) : BambuCloudTaskResult()
-    data class Failure(val message: String) : BambuCloudTaskResult()
+    data class Failure(
+        val message: String = "",
+        @get:StringRes val reasonId: Int = R.string.cloud_error_retry
+    ) : BambuCloudTaskResult()
 }

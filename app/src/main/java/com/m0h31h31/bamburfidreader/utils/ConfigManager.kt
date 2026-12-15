@@ -1,6 +1,8 @@
 package com.m0h31h31.bamburfidreader.utils
 
 import android.content.Context
+import com.m0h31h31.bamburfidreader.AppLanguage
+import com.m0h31h31.bamburfidreader.data.CatalogNames
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
 import com.m0h31h31.bamburfidreader.data.syncCrealityMaterialDatabase
@@ -9,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 
 object ConfigManager {
@@ -73,8 +75,27 @@ object ConfigManager {
      */
     private fun isValidJsonConfig(url: String, data: ByteArray): Boolean {
         return try {
-            JSONObject(data.toString(Charsets.UTF_8))
-            true
+            val root = JSONObject(data.toString(Charsets.UTF_8))
+            when (url.substringAfterLast('/').substringAfterLast(File.separatorChar)) {
+                FILAMENTS_COLOR_CODES_FILE -> {
+                    val items = root.getJSONArray("data")
+                    (0 until items.length()).any {
+                        val entry = items.optJSONObject(it)
+                        !entry?.optString("fila_id").isNullOrBlank() && entry.optString("color_code").isNotBlank()
+                    }
+                }
+                FILAMENTS_TYPE_MAPPING_FILE -> root.keys().asSequence().any { key ->
+                    val group = root.optJSONArray(key) ?: return@any false
+                    (0 until group.length()).any { group.optString(it).isNotBlank() }
+                }
+                CREALITY_MATERIAL_FILE -> {
+                    val items = root.getJSONArray("materials")
+                    items.length() > 0 && (0 until items.length()).all {
+                        !items.optJSONObject(it)?.optString("id").isNullOrBlank()
+                    }
+                }
+                else -> root.length() > 0
+            }
         } catch (e: Exception) {
             com.m0h31h31.bamburfidreader.logging.logDebug(
                 "Remote config from $url is not valid JSON, ignored: ${e.message}"
@@ -131,7 +152,7 @@ object ConfigManager {
     suspend fun checkAndUpdateConfig(context: Context, onUpdateAvailable: (String, () -> Unit) -> Unit) {
         withContext(Dispatchers.IO) {
             // 检查AppConfig
-            checkAppConfig(context, onUpdateAvailable)
+            checkAppConfig(context)
             
             // 检查颜色配置文件
             checkFilamentsColorCodes(context, onUpdateAvailable)
@@ -147,7 +168,7 @@ object ConfigManager {
     /**
      * 检查并更新本地 AppConfig（仅同步远程配置，版本检查由后端 /api/update/latest 负责）
      */
-    private suspend fun checkAppConfig(context: Context, onUpdateAvailable: (String, () -> Unit) -> Unit) {
+    private suspend fun checkAppConfig(context: Context) {
         try {
             when (val fetch = fetchConfigIfChanged(context, APP_CONFIG_PRIMARY, APP_CONFIG_BACKUP)) {
                 null -> com.m0h31h31.bamburfidreader.logging.logDebug("Failed to fetch AppConfig")
@@ -181,16 +202,7 @@ object ConfigManager {
             if (remoteHash != localHash) {
                 withContext(Dispatchers.Main) {
                     onUpdateAvailable(context.getString(R.string.config_update_filaments_color)) {
-                        if (saveFile(context, FILAMENTS_COLOR_CODES_FILE, content.data)) {
-                            persistConfigValidators(context, content)
-                        }
-                        try {
-                            val dbHelper = FilamentDbHelper(context)
-                            syncFilamentDatabase(context, dbHelper)
-                            com.m0h31h31.bamburfidreader.logging.logDebug("颜色配置文件更新成功，数据库已更新")
-                        } catch (e: Exception) {
-                            com.m0h31h31.bamburfidreader.logging.logDebug("更新数据库失败: ${e.message}")
-                        }
+                        applyCatalog(context, FILAMENTS_COLOR_CODES_FILE, content)
                     }
                 }
             } else {
@@ -206,38 +218,48 @@ object ConfigManager {
      * 获取本地文件的哈希值
      */
     private fun getLocalFileHash(context: Context, fileName: String): String? {
-        val externalDir = context.getExternalFilesDir(null) ?: context.filesDir
-        val file = File(externalDir, fileName)
-        if (file.exists()) {
-            return try {
-                val fileBytes = file.readBytes()
-                NetworkUtils.calculateHash(fileBytes)
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("Error calculating local file hash: ${e.message}")
-                null
-            }
-        }
-        return null
+        val file = File(context.getExternalFilesDir(null) ?: context.filesDir, fileName)
+        if (file.exists()) return NetworkUtils.calculateFileHash(file.path)
+        return bundledConfig(context, fileName)?.let { NetworkUtils.calculateHash(it.toByteArray()) }
     }
-    
-    /**
-     * 保存文件到本地
-     */
+
     private fun saveFile(context: Context, fileName: String, content: ByteArray): Boolean {
+        val dir = context.getExternalFilesDir(null) ?: context.filesDir
         return try {
-            val externalDir = context.getExternalFilesDir(null) ?: context.filesDir
-            val file = File(externalDir, fileName)
-            FileOutputStream(file).use {
-                it.write(content)
+            val tmp = File.createTempFile("config_", ".tmp", dir)
+            try {
+                tmp.writeBytes(content)
+                if (!tmp.renameTo(File(dir, fileName))) throw IOException("Cannot publish $fileName")
+                true
+            } finally {
+                tmp.delete()
             }
-            com.m0h31h31.bamburfidreader.logging.logDebug("File saved: $fileName to ${file.absolutePath}")
-            true
         } catch (e: Exception) {
-            com.m0h31h31.bamburfidreader.logging.logDebug("Error saving file: $fileName, error: ${e.message}")
+            com.m0h31h31.bamburfidreader.logging.logDebug("Error saving $fileName: ${e.message}")
             false
         }
     }
-    
+
+    // Apply one confirmed change at a time. A failed sync must remain eligible for retry.
+    private val catalogLock = Any()
+    private fun applyCatalog(context: Context, fileName: String, content: RemoteConfigContent) {
+        synchronized(catalogLock) {
+            val file = File(context.getExternalFilesDir(null) ?: context.filesDir, fileName)
+            val previous = if (file.isFile) file.readBytes() else null
+            check(saveFile(context, fileName, content.data))
+            try {
+                FilamentDbHelper(context.applicationContext).use { helper ->
+                    if (fileName == CREALITY_MATERIAL_FILE) syncCrealityMaterialDatabase(context, helper)
+                    else syncFilamentDatabase(context, helper)
+                }
+            } catch (e: Exception) {
+                if (previous == null) file.delete() else saveFile(context, fileName, previous)
+                throw e
+            }
+            persistConfigValidators(context, content)
+        }
+    }
+
     /**
      * 获取本地配置文件内容
      */
@@ -256,6 +278,10 @@ object ConfigManager {
                 return text
             }
         }
+        return bundledConfig(context, fileName)
+    }
+
+    internal fun bundledConfig(context: Context, fileName: String): String? {
         return try {
             context.assets.open(fileName).bufferedReader().use { it.readText() }
         } catch (e: Exception) {
@@ -282,16 +308,7 @@ object ConfigManager {
             if (remoteHash != localHash) {
                 withContext(Dispatchers.Main) {
                     onUpdateAvailable(context.getString(R.string.config_update_type_mapping)) {
-                        if (saveFile(context, FILAMENTS_TYPE_MAPPING_FILE, content.data)) {
-                            persistConfigValidators(context, content)
-                        }
-                        try {
-                            val dbHelper = FilamentDbHelper(context)
-                            syncFilamentDatabase(context, dbHelper)
-                            com.m0h31h31.bamburfidreader.logging.logDebug("耗材类型映射文件更新成功，数据库已更新")
-                        } catch (e: Exception) {
-                            com.m0h31h31.bamburfidreader.logging.logDebug("更新数据库失败: ${e.message}")
-                        }
+                        applyCatalog(context, FILAMENTS_TYPE_MAPPING_FILE, content)
                     }
                 }
             } else {
@@ -305,35 +322,52 @@ object ConfigManager {
     private fun isEnglishMode(context: Context): Boolean =
         context.resources.configuration.locales[0].language.lowercase(Locale.US) != "zh"
 
-    /**
-     * 获取AppConfig中的消息，英文模式优先读 messageEn
-     */
-    fun getAppConfigMessage(context: Context): String {
-        val configContent = getLocalConfig(context, APP_CONFIG_FILE)
-        if (configContent != null) {
-            try {
-                val json = JSONObject(configContent)
-                val key = if (isEnglishMode(context)) "messageEn" else "message"
-                return json.optString(key, "").ifBlank { json.optString("message", "") }
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("Error parsing AppConfig: ${e.message}")
-            }
+    fun getAppConfigMessage(context: Context): String = configText(context, "message")
+
+    fun getAppConfigAdMessage(context: Context): String = configText(context, "adMessage")
+
+    private fun configText(context: Context, key: String): String {
+        val raw = getLocalConfig(context, APP_CONFIG_FILE) ?: return ""
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return ""
+        val language = AppLanguage.forLocale(context.resources.configuration.locales[0]) ?: AppLanguage.ENGLISH
+        return localizedNotice(json, key, language, { traditionalNotice(context, it) }) {
+            bundledConfig(context, APP_CONFIG_FILE)?.let { JSONObject(it) }
         }
-        return ""
     }
 
-    fun getAppConfigAdMessage(context: Context): String {
-        val configContent = getLocalConfig(context, APP_CONFIG_FILE)
-        if (configContent != null) {
-            try {
-                val json = JSONObject(configContent)
-                val key = if (isEnglishMode(context)) "adMessageEn" else "adMessage"
-                return json.optString(key, "").ifBlank { json.optString("adMessage", "") }
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("Error parsing AppConfig adMessage: ${e.message}")
+    // Legacy notices can have only a Simplified Chinese source. Keep editorial translations
+    // intact, and apply Taiwanese terms only to the automatically converted fallback.
+    internal fun traditionalNotice(context: Context, text: String): String {
+        val converted = CatalogNames.traditional(text)
+        return context.resources.getStringArray(R.array.traditional_notice_terms).fold(converted) { value, pair ->
+            value.replace(pair.substringBefore('|'), pair.substringAfter('|'))
+        }
+    }
+
+    // A downloaded config can predate the translations shipped with the APK. Only reuse a
+    // bundled translation if its source still matches. A newer announcement takes priority.
+    internal fun localizedNotice(
+        json: JSONObject, key: String, language: AppLanguage,
+        traditionalFallback: (String) -> String = CatalogNames::traditional,
+        bundled: () -> JSONObject?
+    ): String {
+        val chinese = json.optString(key)
+        val english = json.optString(key + "En")
+        val traditional = language == AppLanguage.TRADITIONAL_CHINESE
+        if (language == AppLanguage.SIMPLIFIED_CHINESE) return chinese.ifBlank { english }
+        if (language == AppLanguage.ENGLISH || language == AppLanguage.SYSTEM) return english.ifBlank { chinese }
+        val field = key + if (traditional) "ZhTW" else language.tag.replaceFirstChar { it.uppercaseChar() }
+        json.optString(field).takeIf { it.isNotBlank() }?.let { return it }
+        val source = if (traditional) key else key + "En"
+        val current = json.optString(source)
+        if (current.isNotBlank()) {
+            val local = bundled()
+            if (local?.optString(source) == current) {
+                local.optString(field).takeIf { it.isNotBlank() }?.let { return it }
             }
         }
-        return ""
+        return if (traditional) traditionalFallback(chinese).ifBlank { english }
+        else english.ifBlank { chinese }
     }
 
     fun getAppConfigBoostLink(context: Context): AppLinkConfig {
@@ -487,16 +521,7 @@ object ConfigManager {
             if (remoteHash != localHash) {
                 withContext(Dispatchers.Main) {
                     onUpdateAvailable(context.getString(R.string.config_update_creality)) {
-                        if (saveFile(context, CREALITY_MATERIAL_FILE, content.data)) {
-                            persistConfigValidators(context, content)
-                        }
-                        try {
-                            val dbHelper = FilamentDbHelper(context)
-                            syncCrealityMaterialDatabase(context, dbHelper)
-                            com.m0h31h31.bamburfidreader.logging.logDebug("创想三维耗材列表更新成功，数据库已更新")
-                        } catch (e: Exception) {
-                            com.m0h31h31.bamburfidreader.logging.logDebug("更新创想三维数据库失败: ${e.message}")
-                        }
+                        applyCatalog(context, CREALITY_MATERIAL_FILE, content)
                     }
                 }
             } else {

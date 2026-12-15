@@ -1,6 +1,6 @@
 package com.m0h31h31.bamburfidreader.model
 
-import java.util.Locale
+import com.m0h31h31.bamburfidreader.data.CatalogNames
 
 data class FilamentColorEntry(
     val filaColorCode: String,
@@ -14,10 +14,7 @@ data class FilamentColorEntry(
     val colorValues: List<String>,
     val colorCount: Int
 ) {
-    fun resolvedColorName(): String {
-        val lang = Locale.getDefault().language.lowercase(Locale.US)
-        return if (lang == "zh") colorNameZh else colorNameEn.ifBlank { colorNameZh }
-    }
+    fun resolvedColorName(): String = CatalogNames.color(filaId, colorCode, colorNameZh, colorNameEn)
 }
 
 data class InventoryItem(
@@ -34,37 +31,17 @@ data class InventoryItem(
     val remainingGrams: Int? = null,
     val productionDate: String = "",
     val originalMaterial: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val materialId: String = "",
+    val totalWeightGrams: Int? = null
 ) {
-    fun resolvedColorName(): String {
-        val lang = Locale.getDefault().language.lowercase(Locale.US)
-        return if (lang == "zh") colorName else colorNameEn.ifBlank { colorName }
-    }
+    fun resolvedColorName(): String = CatalogNames.color(materialId, colorCode, colorName, colorNameEn)
 }
 
 data class ShareTagDbMeta(
     val id: Long = -1L,
     val copyCount: Int = 0,
     val verified: Boolean = false
-)
-
-data class ShareTagDbRow(
-    val id: Long,
-    val fileUid: String,
-    val trayUid: String?,
-    val materialId: String?,
-    val materialType: String?,
-    val materialDetailedType: String?,
-    val colorUid: String?,
-    val filaColorCode: String?,
-    val colorName: String?,
-    val colorNameEn: String?,
-    val colorType: String?,
-    val colorValues: String?,
-    val rawData: String?,
-    val copyCount: Int,
-    val verified: Boolean,
-    val productionDate: String?
 )
 
 data class ShareTagItem(
@@ -81,17 +58,12 @@ data class ShareTagItem(
     val colorNameEn: String = "",
     val colorType: String,
     val colorValues: List<String>,
-    val rawData: String = "",
-    val rawBlocks: List<ByteArray?> = emptyList(),
     val dbId: Long = -1L,
     val copyCount: Int = 0,
     val verified: Boolean = false,
     val productionDate: String = ""
 ) {
-    fun resolvedColorName(): String {
-        val lang = Locale.getDefault().language.lowercase(Locale.US)
-        return if (lang == "zh") colorName else colorNameEn.ifBlank { colorName }
-    }
+    fun resolvedColorName(): String = CatalogNames.color(materialId, colorUid, colorName, colorNameEn)
 }
 
 data class CModifyRecoveryInfo(

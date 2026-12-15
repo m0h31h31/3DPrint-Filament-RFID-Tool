@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -25,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -36,7 +38,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -45,6 +49,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.m0h31h31.bamburfidreader.model.NfcUiState
+import com.m0h31h31.bamburfidreader.AppLanguage
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
 import com.m0h31h31.bamburfidreader.model.ShareTagItem
@@ -77,9 +82,11 @@ import com.m0h31h31.bamburfidreader.utils.ConfigManager
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 
+private val NavigationLabelSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 11.sp)
+
 private data class TopDestination(
     val route: String,
-    @StringRes val labelRes: Int,
+    @param:StringRes val labelRes: Int,
     val iconRes: Int
 )
 
@@ -118,6 +125,8 @@ fun AppNavigation(
     ttsLanguageReady: Boolean,
     onVoiceEnabledChange: (Boolean) -> Unit,
     onUiStyleChange: (AppUiStyle) -> Unit,
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
     colorPalette: ColorPalette = ColorPalette.OCEAN,
@@ -222,7 +231,7 @@ fun AppNavigation(
     readerSnapmakerTagData: SnapmakerTagData? = null,
     readerBrandStatus: String = "",
     anomalyUids: Map<String, Int> = emptyMap(),
-    onReportAnomaly: (cardUid: String) -> Unit = { _ -> },
+    onReportAnomaly: (suspend (cardUid: String) -> Boolean)? = null,
     onTagSelected: (String) -> Unit = {},
     selectedTagCopyCount: Int? = null,
     pendingUpdateInfo: com.m0h31h31.bamburfidreader.utils.UpdateInfo? = null,
@@ -319,13 +328,19 @@ fun AppNavigation(
             }
         }
     }
+    LaunchedEffect(currentRoute, crealityWriteInProgress) {
+        if (currentRoute != "creality" && crealityWriteInProgress) {
+            onCrealityCancelWrite()
+        }
+    }
     LaunchedEffect(currentRoute, snapmakerWriteInProgress) {
         if (currentRoute != "snapmaker" && snapmakerWriteInProgress) {
             onCancelSnapmakerWrite()
         }
     }
+    // Recovery can enqueue a write in the same frame that it opens the tag page.
     LaunchedEffect(currentRoute, writeInProgress) {
-        if (currentRoute != "tag" && writeInProgress) {
+        if (currentRoute != "tag" && writeInProgress && !navigateToTag) {
             onCancelWriteTag()
         }
     }
@@ -350,30 +365,22 @@ fun AppNavigation(
         }
     }
     
-    // 支持外部触发跳转到 tag / reader / misc
-    if (navigateToTag && currentRoute != "tag") {
-        navController.navigate("tag") {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+    // Wait until NavHost has attached its graph before consuming an external request.
+    val requestedRoute = when {
+        navigateToTag -> "tag"
+        navigateToReader -> "reader"
+        navigateToMisc -> "misc"
+        else -> null
+    }
+    if (requestedRoute != null) {
+        SideEffect {
+            if (navController.currentDestination?.route != requestedRoute) {
+                navController.navigate(requestedRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
-            launchSingleTop = true
-            restoreState = true
-        }
-    } else if (navigateToReader && currentRoute != "reader") {
-        navController.navigate("reader") {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
-    } else if (navigateToMisc && currentRoute != "misc") {
-        navController.navigate("misc") {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
         }
     }
 
@@ -396,7 +403,7 @@ fun AppNavigation(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text(
-                            text = "${stringResource(R.string.update_downloading)} $updateDownloadProgress%",
+                            text = "${stringResource(R.string.update_downloading)} ${stringResource(R.string.format_percent, updateDownloadProgress)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -504,9 +511,12 @@ fun AppNavigation(
                                     }
                                     Text(
                                         text = label,
+                                        modifier = Modifier.padding(horizontal = 1.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (selected) MaterialTheme.colorScheme.primary else ModernWorkbenchTokens.Muted,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        autoSize = NavigationLabelSize,
+                                        overflow = TextOverflow.Ellipsis,
                                         maxLines = 1
                                     )
                                 }
@@ -549,7 +559,14 @@ fun AppNavigation(
                                         modifier = Modifier.size(18.dp)
                                     )
                                 },
-                                label = { Text(text = label) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        autoSize = NavigationLabelSize,
+                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = 1
+                                    )
+                                },
                                 colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -729,6 +746,8 @@ fun AppNavigation(
                                 logoLinks = appConfigLogoLinks,
                                 uiStyle = uiStyle,
                                 onUiStyleChange = onUiStyleChange,
+                                appLanguage = appLanguage,
+                                onLanguageChange = onLanguageChange,
                                 themeMode = themeMode,
                                 onThemeModeChange = onThemeModeChange,
                                 colorPalette = colorPalette,

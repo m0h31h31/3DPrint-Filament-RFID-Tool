@@ -1,6 +1,9 @@
 package com.m0h31h31.bamburfidreader.ui.screens
 
 import android.content.Context
+import android.content.res.Resources
+import android.database.sqlite.SQLiteException
+import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableStateOf
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudFilament
@@ -15,11 +18,24 @@ import com.m0h31h31.bamburfidreader.cloud.BambuCloudSession
 import com.m0h31h31.bamburfidreader.cloud.BambuMqttConnectionState
 import com.m0h31h31.bamburfidreader.cloud.BambuMqttRealtimeClient
 import com.m0h31h31.bamburfidreader.cloud.BambuPrinterRealtimeStatus
+import com.m0h31h31.bamburfidreader.logging.logDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+
+// 仅保留资源 ID 和参数，由当前页面按所选语言解析，避免后台回调持有旧界面的文案。
+internal data class CloudMessage(@get:StringRes val id: Int, val argument: Any? = null) {
+    fun resolve(resources: Resources): String = when (val value = argument) {
+        null -> resources.getString(id)
+        is CloudMessage -> resources.getString(id, value.resolve(resources))
+        else -> resources.getString(id, value)
+    }
+}
 
 /**
  * 进程级单例，持有 Bambu 云连接的会话、打印机/耗材数据以及 MQTT 实时客户端。
@@ -33,131 +49,117 @@ class BambuCloudController private constructor(appContext: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val sessionState = mutableStateOf<BambuCloudSession?>(null)
-    val statusMessageState = mutableStateOf("")
+    internal val statusMessageState = mutableStateOf<CloudMessage?>(null)
     val printersState = mutableStateOf<List<BambuCloudPrinter>>(emptyList())
     val printersLoadingState = mutableStateOf(false)
-    val printerStatusMessageState = mutableStateOf("")
+    internal val printerStatusMessageState = mutableStateOf<CloudMessage?>(null)
     val realtimeStatusesState = mutableStateOf<Map<String, BambuPrinterRealtimeStatus>>(emptyMap())
-    val mqttStatusMessageState = mutableStateOf("")
+    internal val mqttStatusMessageState = mutableStateOf<CloudMessage?>(null)
     val filamentsState = mutableStateOf<List<BambuCloudFilament>>(emptyList())
     val filamentCatalogInfoState = mutableStateOf<Map<Long, BambuCloudFilamentCatalogInfo>>(emptyMap())
     val filamentsLoadingState = mutableStateOf(false)
     val filamentsSyncingState = mutableStateOf(false)
-    val filamentStatusMessageState = mutableStateOf("")
+    internal val filamentStatusMessageState = mutableStateOf<CloudMessage?>(null)
 
     private var mqttClient: BambuMqttRealtimeClient? = null
     private var mqttKey: String = ""
-    private var loaded = false
+    private var loadedLocale: Locale? = null
+    private var refreshJob: Job? = null
+    private var filamentJob: Job? = null
+    private var catalogJob: Job? = null
 
     /** 首次进入页面时加载一次会话与列表；再次进入不重复加载，保留已有卡片。 */
     fun ensureLoaded(context: Context) {
-        if (loaded) return
-        loaded = true
-        scope.launch { reload(context) }
-    }
-
-    private suspend fun reload(context: Context) {
-        val s = repository.loadSession()
-        sessionState.value = s
-        statusMessageState.value = if (s == null) {
-            context.getString(R.string.cloud_status_not_logged_in)
-        } else {
-            context.getString(R.string.cloud_status_logged_in)
-        }
-        if (s != null) {
-            when (val result = repository.refreshAccount()) {
-                is BambuCloudRepositoryResult.Success -> sessionState.value = result.session
-                else -> Unit
-            }
-            refreshCloudLists(context)
-        }
-    }
-
-    suspend fun refreshPrinters(context: Context) {
-        if (repository.loadSession() == null) {
-            printersState.value = emptyList()
-            printerStatusMessageState.value = ""
-            realtimeStatusesState.value = emptyMap()
-            mqttStatusMessageState.value = ""
-            printersLoadingState.value = false
+        val locale = context.resources.configuration.locales[0] ?: Locale.ENGLISH
+        val previous = loadedLocale
+        loadedLocale = locale
+        if (previous != null) {
+            // 切换语言时清除旧页面的临时登录提示，保留会话、列表和 MQTT 连接。
+            if (previous != locale) statusMessageState.value = sessionMessage()
             return
         }
+        sessionState.value = repository.loadSession()
+        statusMessageState.value = sessionMessage()
+        if (sessionState.value != null) refreshCloudLists(refreshAccount = true)
+    }
+
+    private fun sessionMessage() = CloudMessage(
+        if (sessionState.value == null) R.string.cloud_status_not_logged_in else R.string.cloud_status_logged_in
+    )
+
+    // Keep list requests in the same scope as the retained data. A screen change
+    // must not leave a half-loaded singleton with its loading flag set.
+    private suspend fun refreshPrinters() {
         printersLoadingState.value = true
-        printerStatusMessageState.value = context.getString(R.string.cloud_printers_loading)
+        printerStatusMessageState.value = CloudMessage(R.string.cloud_printers_loading)
         when (val result = repository.fetchPrinters()) {
             is BambuCloudPrinterResult.Success -> {
                 printersState.value = result.printers
                 printerStatusMessageState.value = if (result.printers.isEmpty()) {
-                    context.getString(R.string.cloud_printers_empty)
+                    CloudMessage(R.string.cloud_printers_empty)
                 } else {
-                    ""
+                    null
                 }
             }
             is BambuCloudPrinterResult.Failure -> {
-                printerStatusMessageState.value = context.getString(
+                printerStatusMessageState.value = CloudMessage(
                     R.string.cloud_printers_refresh_failed,
-                    result.message
+                    CloudMessage(result.reasonId)
                 )
             }
         }
         printersLoadingState.value = false
     }
 
-    suspend fun refreshFilaments(context: Context) {
-        if (repository.loadSession() == null) {
-            filamentsState.value = emptyList()
-            filamentCatalogInfoState.value = emptyMap()
-            filamentStatusMessageState.value = ""
-            filamentsLoadingState.value = false
-            filamentsSyncingState.value = false
-            return
-        }
-        filamentsLoadingState.value = true
-        filamentStatusMessageState.value = context.getString(R.string.cloud_filaments_loading)
-        when (val result = repository.fetchFilaments(offset = 0, limit = 20)) {
-            is BambuCloudFilamentResult.Success -> {
-                filamentsState.value = result.filaments
-                filamentStatusMessageState.value = if (result.filaments.isEmpty()) {
-                    context.getString(R.string.cloud_filaments_empty)
-                } else {
-                    ""
+    fun refreshFilaments(@StringRes successMessage: Int? = null) {
+        if (sessionState.value == null) return
+        // An edit/delete can complete while a previous list request is in flight.
+        filamentJob?.cancel()
+        filamentJob = scope.launch {
+            filamentsLoadingState.value = true
+            filamentStatusMessageState.value = CloudMessage(R.string.cloud_filaments_loading)
+            when (val result = repository.fetchFilaments(offset = 0, limit = 20)) {
+                is BambuCloudFilamentResult.Success -> {
+                    filamentsState.value = result.filaments
+                    filamentStatusMessageState.value = when {
+                        successMessage != null -> CloudMessage(successMessage)
+                        result.filaments.isEmpty() -> CloudMessage(R.string.cloud_filaments_empty)
+                        else -> null
+                    }
+                }
+                is BambuCloudFilamentResult.Failure -> {
+                    filamentStatusMessageState.value = CloudMessage(
+                        R.string.cloud_filaments_refresh_failed,
+                        CloudMessage(result.reasonId)
+                    )
                 }
             }
-            is BambuCloudFilamentResult.Failure -> {
-                filamentStatusMessageState.value = context.getString(
-                    R.string.cloud_filaments_refresh_failed,
-                    result.message
-                )
-            }
-        }
-        filamentsLoadingState.value = false
-    }
-
-    suspend fun refreshCloudLists(context: Context) {
-        refreshPrinters(context)
-        refreshFilaments(context)
-    }
-
-    /** 强制刷新所有云端接口：账号、打印机、耗材，并重连实时状态。 */
-    fun forceRefreshAll(context: Context) {
-        if (repository.loadSession() == null) return
-        scope.launch {
-            when (val result = repository.refreshAccount()) {
-                is BambuCloudRepositoryResult.Success -> sessionState.value = result.session
-                else -> Unit
-            }
-            refreshCloudLists(context)
-            // 设备/会话可能变化，强制重建 MQTT 连接
-            mqttClient?.stop()
-            mqttClient = null
-            mqttKey = ""
-            realtimeStatusesState.value = emptyMap()
-            syncRealtime(context)
+            filamentsLoadingState.value = false
         }
     }
+
+    fun refreshCloudLists(refreshAccount: Boolean = false, reconnect: Boolean = false) {
+        if (sessionState.value == null || refreshJob?.isActive == true || filamentJob?.isActive == true) return
+        val previousClient = mqttClient
+        refreshJob = scope.launch {
+            if (refreshAccount) {
+                val result = repository.refreshAccount()
+                if (result is BambuCloudRepositoryResult.Success) sessionState.value = result.session
+            }
+            refreshPrinters()
+            refreshFilaments()
+            // Never reopen a client that was stopped while the request was running.
+            if (reconnect && previousClient != null && mqttClient === previousClient) {
+                shutdownRealtime()
+                syncRealtime()
+            }
+        }
+    }
+
+    fun forceRefreshAll() = refreshCloudLists(refreshAccount = true, reconnect = true)
 
     /** 根据当前会话与打印机列表维护 MQTT 连接；key 不变时不重连，离开页面也不会断开。 */
-    fun syncRealtime(context: Context) {
+    fun syncRealtime() {
         val session = sessionState.value
         val deviceIds = printersState.value.map { it.deviceId }.filter { it.isNotBlank() }
         val key = if (session == null) {
@@ -166,18 +168,16 @@ class BambuCloudController private constructor(appContext: Context) {
             "${session.region.storedValue}:${session.account.uid}:${session.tokens.accessToken}:${deviceIds.joinToString("|")}"
         }
         if (key == mqttKey && (key.isBlank() || mqttClient != null)) return
-        mqttClient?.stop()
-        mqttClient = null
+        shutdownRealtime()
+        if (session == null || deviceIds.isEmpty()) return
         mqttKey = key
-        if (session == null || deviceIds.isEmpty()) {
-            mqttStatusMessageState.value = ""
-            return
-        }
-        val client = BambuMqttRealtimeClient(
+        lateinit var client: BambuMqttRealtimeClient
+        client = BambuMqttRealtimeClient(
             session = session,
             deviceIds = deviceIds,
             onStatus = { status ->
                 scope.launch {
+                    if (mqttClient !== client) return@launch
                     realtimeStatusesState.value = realtimeStatusesState.value + (
                         status.deviceId to mergeRealtimeStatus(
                             realtimeStatusesState.value[status.deviceId],
@@ -186,46 +186,57 @@ class BambuCloudController private constructor(appContext: Context) {
                     )
                 }
             },
-            onConnectionState = { state, error ->
+            onConnectionState = { state, _ ->
                 scope.launch {
+                    if (mqttClient !== client) return@launch
                     mqttStatusMessageState.value = when (state) {
-                        BambuMqttConnectionState.DISCONNECTED -> ""
+                        BambuMqttConnectionState.DISCONNECTED -> null
                         BambuMqttConnectionState.CONNECTING ->
-                            context.getString(R.string.cloud_mqtt_connecting)
+                            CloudMessage(R.string.cloud_mqtt_connecting)
                         BambuMqttConnectionState.CONNECTED ->
-                            context.getString(R.string.cloud_mqtt_connected)
+                            CloudMessage(R.string.cloud_mqtt_connected)
                         BambuMqttConnectionState.FAILED ->
-                            context.getString(
+                            CloudMessage(
                                 R.string.cloud_mqtt_failed,
-                                error.ifBlank { context.getString(R.string.label_unknown) }
+                                CloudMessage(R.string.cloud_error_network)
                             )
                     }
                 }
             }
         )
-        client.start()
         mqttClient = client
+        try {
+            client.start()
+        } catch (e: Exception) {
+            // Paho can throw before its asynchronous failure listener is installed.
+            logDebug("MQTT startup failed: ${e.javaClass.simpleName}")
+            client.stop()
+            mqttStatusMessageState.value = CloudMessage(
+                R.string.cloud_mqtt_failed,
+                CloudMessage(R.string.cloud_error_network)
+            )
+        }
     }
 
-    fun syncFilamentRemainingToLocal(context: Context, syncer: suspend (List<BambuCloudFilament>) -> Int) {
+    fun syncFilamentRemainingToLocal(syncer: suspend (List<BambuCloudFilament>) -> Int) {
         val filaments = filamentsState.value
         if (filaments.isEmpty() || filamentsSyncingState.value) return
         filamentsSyncingState.value = true
-        filamentStatusMessageState.value = context.getString(R.string.cloud_filaments_syncing_remaining)
+        filamentStatusMessageState.value = CloudMessage(R.string.cloud_filaments_syncing_remaining)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { syncer(filaments) }
             }
             result.onSuccess { updatedCount ->
                 filamentStatusMessageState.value = if (updatedCount > 0) {
-                    context.getString(R.string.cloud_filaments_sync_remaining_success, updatedCount)
+                    CloudMessage(R.string.cloud_filaments_sync_remaining_success, updatedCount)
                 } else {
-                    context.getString(R.string.cloud_filaments_sync_remaining_no_match)
+                    CloudMessage(R.string.cloud_filaments_sync_remaining_no_match)
                 }
-            }.onFailure { error ->
-                filamentStatusMessageState.value = context.getString(
+            }.onFailure {
+                filamentStatusMessageState.value = CloudMessage(
                     R.string.cloud_filaments_sync_remaining_failed,
-                    error.message.orEmpty().ifBlank { context.getString(R.string.label_unknown) }
+                    CloudMessage(R.string.cloud_error_inventory)
                 )
             }
             filamentsSyncingState.value = false
@@ -233,50 +244,49 @@ class BambuCloudController private constructor(appContext: Context) {
     }
 
     fun recomputeCatalog(context: Context) {
+        catalogJob?.cancel()
         val filaments = filamentsState.value
-        scope.launch {
-            filamentCatalogInfoState.value = if (filaments.isEmpty()) {
-                emptyMap()
-            } else {
-                withContext(Dispatchers.IO) {
-                    filaments.mapNotNull { filament ->
-                        BambuCloudFilamentCatalog.lookup(context, filament)?.let { info ->
-                            filament.id to info
-                        }
-                    }.toMap()
+        val app = context.applicationContext
+        val locale = context.resources.configuration.locales[0] ?: Locale.ENGLISH
+        filamentCatalogInfoState.value = emptyMap()
+        if (filaments.isEmpty()) return
+        catalogJob = scope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    BambuCloudFilamentCatalog.lookupAll(app, filaments, locale)
                 }
+                if (filamentsState.value === filaments) filamentCatalogInfoState.value = info
+            } catch (e: SQLiteException) {
+                // A missing/unavailable local dictionary must not prevent viewing cloud data.
+                logDebug("Cloud filament catalog unavailable: ${e.javaClass.simpleName}")
             }
         }
     }
 
-    fun applySession(session: BambuCloudSession) {
-        sessionState.value = session
-    }
-
-    fun logout(context: Context) {
+    fun logout() {
+        scope.coroutineContext.cancelChildren()
         repository.logout()
-        mqttClient?.stop()
-        mqttClient = null
-        mqttKey = ""
+        shutdownRealtime()
         sessionState.value = null
+        printersLoadingState.value = false
+        filamentsLoadingState.value = false
         printersState.value = emptyList()
         filamentsState.value = emptyList()
         filamentCatalogInfoState.value = emptyMap()
-        printerStatusMessageState.value = ""
-        filamentStatusMessageState.value = ""
+        printerStatusMessageState.value = null
+        filamentStatusMessageState.value = null
         filamentsSyncingState.value = false
-        realtimeStatusesState.value = emptyMap()
-        mqttStatusMessageState.value = ""
-        statusMessageState.value = context.getString(R.string.cloud_status_logged_out)
+        statusMessageState.value = CloudMessage(R.string.cloud_status_logged_out)
     }
 
     /** 关闭"拓竹云连接"功能时调用：断开实时连接，但保留登录态，便于再次开启快速恢复。 */
     fun shutdownRealtime() {
-        mqttClient?.stop()
+        val client = mqttClient
         mqttClient = null
         mqttKey = ""
+        client?.stop()
         realtimeStatusesState.value = emptyMap()
-        mqttStatusMessageState.value = ""
+        mqttStatusMessageState.value = null
     }
 
     companion object {

@@ -29,14 +29,14 @@ object BambuCloudRemainingSyncer {
                         netWeightGrams = filament.netWeightGrams,
                         totalNetWeightGrams = filament.totalNetWeightGrams
                     )
-                    if (trayUid.isBlank() || percent == null) {
+                    if (trayUid.isBlank() || percent == null || filament.netWeightGrams < 0) {
                         skipped += 1
                         return@forEach
                     }
                     val values = ContentValues().apply {
                         put("remaining_percent", percent)
-                        put("remaining_grams", filament.netWeightGrams.coerceAtLeast(0))
-                        put("total_weight_grams", filament.totalNetWeightGrams.coerceAtLeast(0))
+                        put("remaining_grams", filament.netWeightGrams.coerceAtMost(filament.totalNetWeightGrams))
+                        put("total_weight_grams", filament.totalNetWeightGrams)
                     }
                     val changed = db.update(
                         TRAY_UID_TABLE,

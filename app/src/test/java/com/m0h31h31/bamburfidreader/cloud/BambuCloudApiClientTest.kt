@@ -590,6 +590,27 @@ class BambuCloudApiClientTest {
         assertEquals("Bearer access-123", transport.lastRequest.headers["Authorization"])
     }
 
+    @Test
+    fun invalidHttpSuccessDoesNotLookLikeAnEmptyLibraryOrSavedProfile() = runBlocking {
+        for (body in listOf("", "{", "{}", """{"success":false}""")) {
+            val client = BambuCloudApiClient(RecordingTransport(BambuCloudHttpResponse(200, body)))
+            assertTrue(client.fetchAccount("") is BambuCloudApiResult.Failure)
+            assertTrue(client.fetchPrinters("") is BambuCloudApiResult.Failure)
+            assertTrue(client.fetchFilaments("", 0, 20) is BambuCloudApiResult.Failure)
+            assertTrue(client.fetchTasks("", 0, 50, 0) is BambuCloudApiResult.Failure)
+        }
+    }
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun cancellationIsNotACloudFailure() {
+        val transport = object : BambuCloudTransport {
+            override suspend fun execute(request: BambuCloudHttpRequest): BambuCloudHttpResponse {
+                throw kotlinx.coroutines.CancellationException()
+            }
+        }
+        runBlocking { BambuCloudApiClient(transport).fetchPrinters("") }
+    }
+
     private class RecordingTransport(
         private val response: BambuCloudHttpResponse
     ) : BambuCloudTransport {

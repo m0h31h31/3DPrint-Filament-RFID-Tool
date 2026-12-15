@@ -38,11 +38,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +56,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.ui.components.localizedDescription
+import com.m0h31h31.bamburfidreader.localizeColorType
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
 import com.m0h31h31.bamburfidreader.model.InventoryItem
 import com.m0h31h31.bamburfidreader.ui.components.ColorSwatch
@@ -66,8 +72,6 @@ import com.m0h31h31.bamburfidreader.ui.components.neuBackground
 import com.m0h31h31.bamburfidreader.ui.theme.AppUiStyle
 import com.m0h31h31.bamburfidreader.ui.theme.LocalAppUiStyle
 import com.m0h31h31.bamburfidreader.util.parseColorValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private data class StackedColorGroup(
     val stackKey: String,
@@ -139,6 +143,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val uiStyle = LocalAppUiStyle.current
     val unknownColorText = stringResource(R.string.data_unknown_color)
+    val unknownGroupText = stringResource(R.string.data_unknown_group)
     val prefs = remember(context) {
         context.getSharedPreferences(DATA_SCREEN_PREFS, Context.MODE_PRIVATE)
     }
@@ -169,28 +174,28 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
         ).apply()
     }
 
-    LaunchedEffect(dbHelper, useDetailedClassification.value) {
-        val db = dbHelper?.readableDatabase
-        if (db != null) {
-            val items = withContext(Dispatchers.IO) { dbHelper.getAllInventory(db) }
-            val grouped = if (useDetailedClassification.value) {
-                items.groupBy { item -> item.materialDetailedType.ifBlank { context.getString(R.string.data_unknown_group) } }
-            } else {
-                items.groupBy { item -> item.materialType.ifBlank { context.getString(R.string.data_unknown_group) } }
-            }
-            val sortedKeys = grouped.keys.sortedWith { a, b ->
-                val countA = grouped[a]?.size ?: 0
-                val countB = grouped[b]?.size ?: 0
-                if (countA != countB) countB.compareTo(countA) else a.compareTo(b)
-            }
-            groupedItems.value = sortedKeys.associateWith { grouped[it].orEmpty() }
-        } else {
+    LaunchedEffect(dbHelper, useDetailedClassification.value, unknownGroupText) {
+        val detailed = useDetailedClassification.value
+        if (dbHelper == null) {
             groupedItems.value = emptyMap()
+        } else {
+            inventoryOperation(context) {
+                val grouped = dbHelper.getAllInventory(dbHelper.readableDatabase).groupBy { item ->
+                    val type = if (detailed) item.materialDetailedType else item.materialType
+                    type.ifBlank { unknownGroupText }
+                }
+                val sortedKeys = grouped.keys.sortedWith { a, b ->
+                    val countA = grouped[a]?.size ?: 0
+                    val countB = grouped[b]?.size ?: 0
+                    if (countA != countB) countB.compareTo(countA) else a.compareTo(b)
+                }
+                sortedKeys.associateWith { grouped[it].orEmpty() }
+            }?.let { groupedItems.value = it }
         }
         isLoading.value = false
     }
 
-    val visibleGroups = remember(groupedItems.value, searchQuery) {
+    val visibleGroups = remember(groupedItems.value, searchQuery, LocalConfiguration.current.locales) {
         val query = searchQuery.trim().lowercase()
         if (query.isBlank()) {
             groupedItems.value
@@ -201,6 +206,9 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                         item.materialType,
                         item.materialDetailedType,
                         item.colorName,
+                        item.resolvedColorName(),
+                        localizeColorType(item.colorType, context),
+                        item.colorNameEn,
                         item.colorCode,
                         item.filaColorCode
                     ).any { it.lowercase().contains(query) }
@@ -237,6 +245,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                 Text(text = stringResource(R.string.data_grouping))
                 AppSwitch(
                     checked = useDetailedClassification.value,
+                    modifier = Modifier.localizedDescription(R.string.data_grouping_detailed),
                     onCheckedChange = { useDetailedClassification.value = it }
                 )
                 Text(
@@ -255,6 +264,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                 Text(text = stringResource(R.string.data_merge))
                 AppSwitch(
                     checked = mergeSameColorItems.value,
+                    modifier = Modifier.localizedDescription(R.string.data_merge),
                     onCheckedChange = { mergeSameColorItems.value = it }
                 )
                 Text(
@@ -392,7 +402,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                                                     colorCode = item.colorCode,
                                                     colorType = item.colorType,
                                                     title = item.resolvedColorName(),
-                                                    subtitle = String.format("%.1f%%", item.remainingPercent)
+                                                    subtitle = stringResource(R.string.format_percent_decimal, item.remainingPercent)
                                                 )
                                             }
                                         }
@@ -426,7 +436,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                                                     colorCode = stack.displayItem.colorCode,
                                                     colorType = stack.displayItem.colorType,
                                                     title = stack.displayItem.resolvedColorName(),
-                                                    subtitle = if (stack.count > 1) null else String.format("%.1f%%", stack.displayItem.remainingPercent),
+                                                    subtitle = if (stack.count > 1) null else stringResource(R.string.format_percent_decimal, stack.displayItem.remainingPercent),
                                                     badgeText = if (stack.count > 1) "${stack.count}" else null,
                                                     modifier = Modifier.clickable {
                                                         activeStackDialog.value = stack
@@ -469,9 +479,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                 Text(
                     text = stringResource(
                         R.string.data_stack_title_format,
-                        dialogStack.displayItem.resolvedColorName().ifBlank {
-                            context.getString(R.string.data_unknown_color)
-                        },
+                        dialogStack.displayItem.resolvedColorName().ifBlank { unknownColorText },
                         dialogStack.count
                     ),
                     fontWeight = FontWeight.SemiBold
@@ -517,7 +525,7 @@ fun DataScreen(dbHelper: FilamentDbHelper?, modifier: Modifier = Modifier) {
                                     )
                                 }
                                 Text(
-                                    text = String.format("%.1f%%", item.remainingPercent),
+                                    text = stringResource(R.string.format_percent_decimal, item.remainingPercent),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -564,9 +572,11 @@ private fun ModernDataHeader(
                 ) {
                     Text(
                         text = "⌕",
+                        modifier = Modifier.clearAndSetSemantics {},
                         color = ModernWorkbenchTokens.Ink,
                         style = MaterialTheme.typography.titleLarge
                     )
+                    val searchHint = stringResource(R.string.data_search_placeholder)
                     BasicTextField(
                         value = query,
                         onValueChange = onQueryChange,
@@ -574,11 +584,11 @@ private fun ModernDataHeader(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = ModernWorkbenchTokens.Ink
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { contentDescription = searchHint },
                         decorationBox = { innerTextField ->
                             if (query.isBlank()) {
                                 Text(
-                                    text = stringResource(R.string.data_search_placeholder),
+                                    text = searchHint,
                                     color = ModernWorkbenchTokens.Muted,
                                     style = MaterialTheme.typography.bodyLarge
                                 )
@@ -592,7 +602,7 @@ private fun ModernDataHeader(
                 text = "☰",
                 color = ModernWorkbenchTokens.Ink,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                modifier = Modifier.padding(horizontal = 8.dp).clearAndSetSemantics {}
             )
         }
         Row(

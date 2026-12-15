@@ -2,14 +2,20 @@ package com.m0h31h31.bamburfidreader.nfc
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.os.Bundle
 import android.widget.Toast
 import androidx.core.content.IntentCompat
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.withAppLanguage
 
 class MusicTagActivity : Activity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withAppLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {

@@ -8,8 +8,7 @@ import com.m0h31h31.bamburfidreader.model.FilamentColorEntry
 import com.m0h31h31.bamburfidreader.logging.logDebug
 import com.m0h31h31.bamburfidreader.util.normalizeColorValue
 import com.m0h31h31.bamburfidreader.utils.NetworkUtils
-import java.io.File
-import java.io.IOException
+import com.m0h31h31.bamburfidreader.utils.ConfigManager
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,44 +17,26 @@ private const val FILAMENT_JSON_NAME = "filaments_color_codes.json"
 private const val FILAMENTS_TYPE_MAPPING_FILE = "filaments_type_mapping.json"
 private const val CREALITY_MATERIAL_FILE = "creality_material_list.json"
 
-private data class FilamentJsonSource(
-    val jsonText: String,
-    val lastModified: Long
-)
-
 private data class FilamentTypeMappingEntry(
     val baseType: String,
     val specificType: String
 )
 
-internal fun syncFilamentDatabase(context: Context, dbHelper: FilamentDbHelper) {
-    // 同步filaments_color_codes.json
-    val colorSource = readFilamentJsonFromExternal(context) ?: return
-    logDebug("配置文件更新时间: ${colorSource.lastModified}")
-    val colorCacheFile = File(context.cacheDir, FILAMENT_JSON_NAME)
-    try {
-        colorCacheFile.writeText(colorSource.jsonText, Charsets.UTF_8)
-    } catch (_: IOException) {
-        // Ignore cache write failures.
-    }
-
-    // 同步filaments_type_mapping.json
-    val typeSource = readFilamentTypeMappingFromExternal(context) ?: return
-    logDebug("耗材类型映射文件更新时间: ${typeSource.lastModified}")
-    val typeCacheFile = File(context.cacheDir, FILAMENTS_TYPE_MAPPING_FILE)
-    try {
-        typeCacheFile.writeText(typeSource.jsonText, Charsets.UTF_8)
-    } catch (_: IOException) {
-        // Ignore cache write failures.
-    }
-
-    val db = dbHelper.writableDatabase
+internal fun syncFilamentDatabase(
+    context: Context,
+    dbHelper: FilamentDbHelper,
+    db: SQLiteDatabase = dbHelper.writableDatabase,
+    firstInstall: Boolean = false
+) {
+    // A confirmed download takes precedence over the bundled file even after an app update.
+    val colorJson = checkNotNull(ConfigManager.getLocalConfig(context, FILAMENT_JSON_NAME))
+    val typeJson = checkNotNull(ConfigManager.getLocalConfig(context, FILAMENTS_TYPE_MAPPING_FILE))
     val currentAppVersion = BuildConfig.VERSION_CODE.toString()
     val colorHash = NetworkUtils.calculateHash(
-        "${colorSource.jsonText}\nappVersion:$currentAppVersion".toByteArray(Charsets.UTF_8)
+        "${colorJson}\nappVersion:$currentAppVersion".toByteArray(Charsets.UTF_8)
     )
     val typeHash = NetworkUtils.calculateHash(
-        "${typeSource.jsonText}\nappVersion:$currentAppVersion".toByteArray(Charsets.UTF_8)
+        "${typeJson}\nappVersion:$currentAppVersion".toByteArray(Charsets.UTF_8)
     )
     val storedColorHash = dbHelper.getMetaValue(db, "filament_color_content_hash")
     val storedTypeHash = dbHelper.getMetaValue(db, "filament_type_content_hash")
@@ -67,14 +48,15 @@ internal fun syncFilamentDatabase(context: Context, dbHelper: FilamentDbHelper) 
         return
     }
 
-    val typeEntries = parseFilamentTypeMappingEntries(typeSource.jsonText)
+    val typeEntries = parseFilamentTypeMappingEntries(typeJson)
     val entries = parseFilamentEntries(
-        colorSource.jsonText,
+        colorJson,
         typeEntries.groupBy(
             keySelector = { it.baseType },
             valueTransform = { it.specificType }
         )
     )
+    require(typeEntries.isNotEmpty() && entries.isNotEmpty()) { "Empty filament catalog" }
     db.beginTransaction()
     try {
         // 清空并重新写入filaments表
@@ -117,6 +99,7 @@ internal fun syncFilamentDatabase(context: Context, dbHelper: FilamentDbHelper) 
             )
         }
 
+        if (!firstInstall) rematchUnnamedInventoryColors(db)
         dbHelper.setMetaValue(db, "filament_color_content_hash", colorHash)
         dbHelper.setMetaValue(db, "filament_type_content_hash", typeHash)
         dbHelper.setMetaValue(db, FILAMENT_META_KEY_LOCALE, currentLocale)
@@ -125,7 +108,7 @@ internal fun syncFilamentDatabase(context: Context, dbHelper: FilamentDbHelper) 
     } finally {
         db.endTransaction()
     }
-    rematchUnnamedInventoryColors(db)
+    CatalogNames.update(colorJson, context)
 }
 
 private data class InventoryRematchRow(
@@ -136,11 +119,38 @@ private data class InventoryRematchRow(
 )
 
 private data class ShareTagRematchRow(
-    val fileUid: String,
+    val id: Long,
     val materialId: String,
-    val colorUid: String,
-    val rawData: String
+    val colorUid: String
 )
+
+// 按主键分批读取，每条只保留匹配所需的字段。关闭本批游标后再更新同一张表。
+private fun shareTagsForRematch(db: SQLiteDatabase): Sequence<ShareTagRematchRow> = sequence {
+    var lastId = 0L
+    while (true) {
+        val batch = mutableListOf<ShareTagRematchRow>()
+        db.query(
+            SHARE_TAGS_TABLE,
+            arrayOf("id", "material_id", "color_uid", "raw_data"),
+            "id > ?", arrayOf(lastId.toString()),
+            null, null, "id ASC", "256"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val parsed = parseBambuMaterialAndColorFromRawData(cursor.getString(3).orEmpty())
+                batch.add(
+                    ShareTagRematchRow(
+                        id = cursor.getLong(0),
+                        materialId = parsed?.first.orEmpty().ifBlank { cursor.getString(1).orEmpty() },
+                        colorUid = parsed?.second.orEmpty().ifBlank { cursor.getString(2).orEmpty() }
+                    )
+                )
+            }
+        }
+        if (batch.isEmpty()) break
+        lastId = batch.last().id
+        yieldAll(batch)
+    }
+}
 
 private fun rematchUnnamedInventoryColors(db: SQLiteDatabase) {
     var updated = 0
@@ -167,27 +177,6 @@ private fun rematchUnnamedInventoryColors(db: SQLiteDatabase) {
         }
     }
 
-    val tagRows = mutableListOf<ShareTagRematchRow>()
-    val tagCursor = db.query(
-        SHARE_TAGS_TABLE,
-        arrayOf("file_uid", "material_id", "color_uid", "raw_data"),
-        null,
-        null, null, null, null
-    )
-    tagCursor.use {
-        while (it.moveToNext()) {
-            val fileUid = it.getString(0) ?: continue
-            tagRows.add(
-                ShareTagRematchRow(
-                    fileUid = fileUid,
-                    materialId = it.getString(1).orEmpty(),
-                    colorUid = it.getString(2).orEmpty(),
-                    rawData = it.getString(3).orEmpty()
-                )
-            )
-        }
-    }
-
     // 批量更新放在单个事务里，避免逐行提交导致的多次磁盘同步。
     db.beginTransaction()
     try {
@@ -202,7 +191,7 @@ private fun rematchUnnamedInventoryColors(db: SQLiteDatabase) {
             val values = ContentValues()
             values.put("material_type", matched.filaType)
             values.put("material_detailed_type", matched.filaDetailedType)
-            values.put("color_name", matched.resolvedColorName())
+            values.put("color_name", matched.colorNameZh.ifBlank { matched.colorNameEn })
             values.put("color_name_en", matched.colorNameEn)
             values.put("fila_color_code", matched.filaColorCode)
             values.put("color_code", matched.colorCode)
@@ -212,22 +201,19 @@ private fun rematchUnnamedInventoryColors(db: SQLiteDatabase) {
             updated++
         }
 
-        for (row in tagRows) {
-            val parsed = parseBambuMaterialAndColorFromRawData(row.rawData)
-            val materialId = parsed?.first.orEmpty().ifBlank { row.materialId }
-            val colorUid = parsed?.second.orEmpty().ifBlank { row.colorUid }
-            val matched = findFilamentEntryInDb(db, materialId, colorUid) ?: continue
+        for (row in shareTagsForRematch(db)) {
+            val matched = findFilamentEntryInDb(db, row.materialId, row.colorUid) ?: continue
             val values = ContentValues()
-            values.put("material_id", materialId)
+            values.put("material_id", row.materialId)
             values.put("color_uid", matched.colorCode)
             values.put("fila_color_code", matched.filaColorCode)
             values.put("material_type", matched.filaType)
             values.put("material_detailed_type", matched.filaDetailedType)
-            values.put("color_name", matched.resolvedColorName())
+            values.put("color_name", matched.colorNameZh.ifBlank { matched.colorNameEn })
             values.put("color_name_en", matched.colorNameEn)
             values.put("color_type", matched.colorType)
             values.put("color_values", matched.colorValues.joinToString(separator = ","))
-            db.update(SHARE_TAGS_TABLE, values, "file_uid = ?", arrayOf(row.fileUid))
+            db.update(SHARE_TAGS_TABLE, values, "id = ?", arrayOf(row.id.toString()))
             updated++
         }
         db.setTransactionSuccessful()
@@ -345,96 +331,35 @@ private fun queryFilamentEntriesInDb(
 }
 
 internal fun syncCrealityMaterialDatabase(context: Context, dbHelper: FilamentDbHelper) {
-    val externalDir = context.getExternalFilesDir(null) ?: return
-    val externalFile = File(externalDir, CREALITY_MATERIAL_FILE)
-    if (!externalFile.exists()) {
-        try {
-            context.assets.open(CREALITY_MATERIAL_FILE).use { i ->
-                externalFile.outputStream().use { o -> i.copyTo(o) }
-            }
-        } catch (_: IOException) { return }
-    }
-    if (!externalFile.exists()) return
-    val jsonText = try { externalFile.readText(Charsets.UTF_8) } catch (_: IOException) { return }
+    val jsonText = checkNotNull(ConfigManager.getLocalConfig(context, CREALITY_MATERIAL_FILE))
     val db = dbHelper.writableDatabase
     val fileHash = jsonText.hashCode().toString()
     val storedHash = dbHelper.getMetaValue(db, "creality_material_hash")
     if (storedHash == fileHash) return
+    val materials = JSONObject(jsonText).getJSONArray("materials")
+    require(materials.length() > 0) { "Empty Creality catalog" }
+    db.beginTransaction()
     try {
-        val materials = JSONObject(jsonText).optJSONArray("materials") ?: return
-        db.beginTransaction()
-        try {
-            db.delete(CREALITY_MATERIAL_TABLE, null, null)
-            val values = ContentValues()
-            for (i in 0 until materials.length()) {
-                val m = materials.getJSONObject(i)
-                values.clear()
-                values.put("material_id", m.optString("id"))
-                values.put("brand", m.optString("brand"))
-                values.put("material_type", m.optString("meterialType"))
-                values.put("name", m.optString("name"))
-                values.put("min_temp", m.optInt("minTemp"))
-                values.put("max_temp", m.optInt("maxTemp"))
-                values.put("diameter", m.optString("diameter"))
-                db.insertWithOnConflict(CREALITY_MATERIAL_TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            }
-            dbHelper.setMetaValue(db, "creality_material_hash", fileHash)
-            db.setTransactionSuccessful()
-            logDebug("创想三维耗材数据写入完成: ${materials.length()} 条")
-        } finally {
-            db.endTransaction()
+        db.delete(CREALITY_MATERIAL_TABLE, null, null)
+        val values = ContentValues()
+        for (i in 0 until materials.length()) {
+            val m = materials.getJSONObject(i)
+            values.clear()
+            values.put("material_id", m.getString("id").also { require(it.isNotBlank()) })
+            values.put("brand", m.optString("brand"))
+            values.put("material_type", m.optString("meterialType"))
+            values.put("name", m.optString("name"))
+            values.put("min_temp", m.optInt("minTemp"))
+            values.put("max_temp", m.optInt("maxTemp"))
+            values.put("diameter", m.optString("diameter"))
+            db.insertWithOnConflict(CREALITY_MATERIAL_TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
-    } catch (e: Exception) {
-        logDebug("同步创想三维耗材数据失败: ${e.message}")
+        dbHelper.setMetaValue(db, "creality_material_hash", fileHash)
+        db.setTransactionSuccessful()
+        logDebug("创想三维耗材数据写入完成: ${materials.length()} 条")
+    } finally {
+        db.endTransaction()
     }
-}
-
-private fun readFilamentJsonFromExternal(context: Context): FilamentJsonSource? {
-    val externalDir = context.getExternalFilesDir(null) ?: return null
-    val externalFile = File(externalDir, FILAMENT_JSON_NAME)
-    try {
-        val assetBytes = context.assets.open(FILAMENT_JSON_NAME).use { it.readBytes() }
-        val prefs = context.getSharedPreferences("config_asset_hashes", Context.MODE_PRIVATE)
-        val storedAssetHash = prefs.getString("color_codes_asset_hash", null)
-        val assetHash = NetworkUtils.calculateHash(assetBytes)
-        if (!externalFile.exists() || storedAssetHash != assetHash) {
-            externalFile.outputStream().use { it.write(assetBytes) }
-            prefs.edit().putString("color_codes_asset_hash", assetHash).apply()
-        }
-    } catch (_: IOException) {
-        if (!externalFile.exists()) return null
-    }
-    if (!externalFile.exists()) return null
-    val jsonText = try {
-        externalFile.readText(Charsets.UTF_8)
-    } catch (_: IOException) {
-        return null
-    }
-    return FilamentJsonSource(jsonText, externalFile.lastModified())
-}
-
-private fun readFilamentTypeMappingFromExternal(context: Context): FilamentJsonSource? {
-    val externalDir = context.getExternalFilesDir(null) ?: return null
-    val externalFile = File(externalDir, FILAMENTS_TYPE_MAPPING_FILE)
-    try {
-        val assetBytes = context.assets.open(FILAMENTS_TYPE_MAPPING_FILE).use { it.readBytes() }
-        val prefs = context.getSharedPreferences("config_asset_hashes", Context.MODE_PRIVATE)
-        val storedAssetHash = prefs.getString("type_mapping_asset_hash", null)
-        val assetHash = NetworkUtils.calculateHash(assetBytes)
-        if (!externalFile.exists() || storedAssetHash != assetHash) {
-            externalFile.outputStream().use { it.write(assetBytes) }
-            prefs.edit().putString("type_mapping_asset_hash", assetHash).apply()
-        }
-    } catch (_: IOException) {
-        if (!externalFile.exists()) return null
-    }
-    if (!externalFile.exists()) return null
-    val jsonText = try {
-        externalFile.readText(Charsets.UTF_8)
-    } catch (_: IOException) {
-        return null
-    }
-    return FilamentJsonSource(jsonText, externalFile.lastModified())
 }
 
 private fun parseFilamentEntries(

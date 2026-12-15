@@ -111,22 +111,21 @@ object MaterialPriceSeeder {
                 )
                 added++
             }
-        } catch (e: Exception) {
+        } catch (e: org.json.JSONException) {
             logDebug("MaterialPriceSeeder failed: ${e.message}")
         }
         return added
     }
 
-    fun defaultPricePerGram(filaType: String, baseType: String): Long {
-        val normalizedType = normalizeType(filaType)
-        DEFAULT_PRICE_BY_TYPE.entries.firstOrNull { normalizeType(it.key) == normalizedType }?.let {
-            return it.value
-        }
-        return DEFAULT_PRICE_BY_BASE[baseType.trim()] ?: CostConfig.DEFAULT.defaultPricePerGCents
-    }
+    private val whitespace = Regex("\\s+")
+    private val priceByNormalizedType = DEFAULT_PRICE_BY_TYPE.mapKeys { normalizeType(it.key) }
 
-    private fun normalizeType(value: String): String =
-        value.trim().replace(Regex("\\s+"), " ").lowercase()
+    fun defaultPricePerGram(filaType: String, baseType: String): Long =
+        priceByNormalizedType[normalizeType(filaType)]
+            ?: DEFAULT_PRICE_BY_BASE[baseType.trim()]
+            ?: CostConfig.DEFAULT.defaultPricePerGCents
+
+    private fun normalizeType(value: String): String = value.trim().replace(whitespace, " ").lowercase()
 
     private fun parseTypeMapping(context: Context): Map<String, String> {
         val raw = ConfigManager.getLocalConfig(context, "filaments_type_mapping.json") ?: return emptyMap()

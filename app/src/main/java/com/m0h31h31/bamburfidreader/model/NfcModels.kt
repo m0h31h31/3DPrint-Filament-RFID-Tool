@@ -25,7 +25,8 @@ data class NfcUiState(
     val totalWeightGrams: Int = 0,
     val originalMaterial: String = "",
     val notes: String = "",
-    val error: String = ""
+    val error: String = "",
+    val englishColorName: String = ""
 )
 
 data class ParsedField(

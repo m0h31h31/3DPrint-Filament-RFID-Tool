@@ -1,5 +1,9 @@
 package com.m0h31h31.bamburfidreader.ui.components
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -222,14 +226,19 @@ fun NeuTextField(
     label: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    password: Boolean = false
 ) {
     val uiStyle = LocalAppUiStyle.current
+    val visual = if (password) PasswordVisualTransformation() else VisualTransformation.None
+    val keyboard = if (password) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default
     if (uiStyle == AppUiStyle.MIUIX || uiStyle.isModernWorkbenchStyle()) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
+            visualTransformation = visual,
+            keyboardOptions = keyboard,
             enabled = enabled,
             label = { Text(label) },
             modifier = modifier,
@@ -252,6 +261,8 @@ fun NeuTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
+            visualTransformation = visual,
+            keyboardOptions = keyboard,
             enabled = enabled,
             label = { Text(label) },
             modifier = modifier.neuCard(

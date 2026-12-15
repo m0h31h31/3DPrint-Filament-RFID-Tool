@@ -1,5 +1,6 @@
 package com.m0h31h31.bamburfidreader.cloud
 
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import org.json.JSONArray
 import java.util.Base64
@@ -68,8 +69,9 @@ class BambuCloudApiClient(
             )
         )
         return parseSuccessResponse(response) { json ->
+            val uid = json.optLong("uid", 0L).takeIf { it > 0L } ?: return@parseSuccessResponse null
             BambuCloudAccount(
-                uid = json.optLong("uid", 0L),
+                uid = uid,
                 name = json.optString("name"),
                 handle = json.optString("handle"),
                 avatarUrl = json.optString("avatar"),
@@ -90,9 +92,8 @@ class BambuCloudApiClient(
             )
         )
         return parseSuccessResponse(response) { json ->
-            val devices = json.optJSONArray("devices")
+            val devices = json.optJSONArray("devices") ?: return@parseSuccessResponse null
             buildList {
-                if (devices == null) return@buildList
                 for (index in 0 until devices.length()) {
                     val device = devices.optJSONObject(index) ?: continue
                     add(
@@ -133,9 +134,8 @@ class BambuCloudApiClient(
             )
         )
         return parseSuccessResponse(response) { json ->
-            val hits = json.optJSONArray("hits")
+            val hits = json.optJSONArray("hits") ?: return@parseSuccessResponse null
             buildList {
-                if (hits == null) return@buildList
                 for (index in 0 until hits.length()) {
                     val item = hits.optJSONObject(index) ?: continue
                     add(
@@ -150,7 +150,8 @@ class BambuCloudApiClient(
                             color = item.optCleanString("color"),
                             colorType = item.optInt("colorType", 0),
                             colors = item.optStringList("colors"),
-                            netWeightGrams = item.optInt("netWeight", 0),
+                            // Missing/invalid weights must not erase the local inventory as a reported zero.
+                            netWeightGrams = item.optInt("netWeight", -1),
                             totalNetWeightGrams = item.optInt("totalNetWeight", 0),
                             note = item.optCleanString("note"),
                             createdAtSeconds = item.optLong("createdAt", 0L),
@@ -230,9 +231,8 @@ class BambuCloudApiClient(
             )
         )
         return parseSuccessResponse(response) { json ->
-            val hits = json.optJSONArray("hits")
+            val hits = json.optJSONArray("hits") ?: return@parseSuccessResponse null
             val tasks = buildList {
-                if (hits == null) return@buildList
                 for (index in 0 until hits.length()) {
                     val item = hits.optJSONObject(index) ?: continue
                     add(
@@ -338,6 +338,8 @@ class BambuCloudApiClient(
     private suspend fun executeSafely(request: BambuCloudHttpRequest): BambuCloudHttpResponse {
         return try {
             transport.execute(request)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             BambuCloudHttpResponse(
                 statusCode = 0,
@@ -348,16 +350,26 @@ class BambuCloudApiClient(
 
     private fun <T> parseSuccessResponse(
         response: BambuCloudHttpResponse,
-        parser: (JSONObject) -> T
+        parser: (JSONObject) -> T?
     ): BambuCloudApiResult<T> {
-        val json = response.toJson()
         if (response.statusCode !in 200..299) {
             return BambuCloudApiResult.Failure(
                 message = response.failureMessage(),
                 statusCode = response.statusCode.takeIf { it > 0 }
             )
         }
-        return BambuCloudApiResult.Success(parser(json))
+        // A successful HTTP status can still carry an API error or an invalid response.
+        // Empty bodies are accepted only for mutations, never as an empty library or profile.
+        val json = try {
+            JSONObject(response.body.ifBlank { "{}" })
+        } catch (_: org.json.JSONException) {
+            return BambuCloudApiResult.Failure("", response.statusCode)
+        }
+        if (!json.optBoolean("success", true)) {
+            return BambuCloudApiResult.Failure(response.failureMessage(), response.statusCode)
+        }
+        val value = parser(json) ?: return BambuCloudApiResult.Failure("", response.statusCode)
+        return BambuCloudApiResult.Success(value)
     }
 
     private fun BambuCloudHttpResponse.failureMessage(): String {

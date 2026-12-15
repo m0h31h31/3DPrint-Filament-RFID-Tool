@@ -59,7 +59,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +88,6 @@ import com.m0h31h31.bamburfidreader.cloud.BambuPrinterRealtimeStatus
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudRepository
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudRepositoryResult
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudSession
-import com.m0h31h31.bamburfidreader.cloud.BambuCloudLoginFailureReason
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudRemainingSyncer
 import com.m0h31h31.bamburfidreader.cloud.SensitiveValueMasker
 import com.m0h31h31.bamburfidreader.ui.components.AppCircularProgressIndicator
@@ -99,7 +100,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -110,23 +111,30 @@ fun CloudConnectScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
     val controller = remember(context) { BambuCloudController.get(context) }
     val repository = controller.repository
     val coroutineScope = rememberCoroutineScope()
 
     // 持久状态（跨页面保留，由 controller 持有）
     var session by controller.sessionState
-    var statusMessage by controller.statusMessageState
+    var accountStatus by controller.statusMessageState
+    val statusMessage = accountStatus?.resolve(resources).orEmpty()
+    val showAccountNotice = accountStatus?.id?.let {
+        it != R.string.cloud_status_not_logged_in && it != R.string.cloud_status_logged_in &&
+            it != R.string.cloud_status_logged_out && it != R.string.cloud_status_login_success
+    } == true
     var printers by controller.printersState
     var printersLoading by controller.printersLoadingState
-    var printerStatusMessage by controller.printerStatusMessageState
+    val printerStatusMessage by controller.printerStatusMessageState
     var realtimeStatuses by controller.realtimeStatusesState
-    var mqttStatusMessage by controller.mqttStatusMessageState
+    val mqttStatusMessage by controller.mqttStatusMessageState
     var filaments by controller.filamentsState
     var filamentCatalogInfo by controller.filamentCatalogInfoState
     var filamentsLoading by controller.filamentsLoadingState
     var filamentsSyncing by controller.filamentsSyncingState
-    var filamentStatusMessage by controller.filamentStatusMessageState
+    val filamentStatusMessage by controller.filamentStatusMessageState
 
     // 仅 UI 内的临时状态（弹窗/输入框），离开页面可重置
     var showLoginDialog by remember { mutableStateOf(false) }
@@ -141,17 +149,18 @@ fun CloudConnectScreen(
     var captchaId by remember { mutableStateOf("") }
     var selectedFilament by remember { mutableStateOf<BambuCloudFilament?>(null) }
     var filamentDetailBusy by remember { mutableStateOf(false) }
-    var filamentDetailMessage by remember { mutableStateOf("") }
+    var filamentDetailMessage by remember { mutableStateOf<CloudMessage?>(null) }
     // 是否已带验证结果回提过一次：用于防止"解题→服务器又要验证"的死循环
     var captchaAttempted by remember { mutableStateOf(false) }
 
     fun syncFilamentRemainingToLocal() {
-        controller.syncFilamentRemainingToLocal(context) { list ->
-            BambuCloudRemainingSyncer.syncToLocalInventory(context, list).updatedCount
+        val app = context.applicationContext
+        controller.syncFilamentRemainingToLocal { list ->
+            BambuCloudRemainingSyncer.syncToLocalInventory(app, list).updatedCount
         }
     }
 
-    LaunchedEffect(filaments) {
+    LaunchedEffect(filaments, locale) {
         controller.recomputeCatalog(context)
     }
 
@@ -160,10 +169,10 @@ fun CloudConnectScreen(
     }
     // 维护 MQTT 实时连接；离开页面不再 stop，连接保持
     LaunchedEffect(session?.region, session?.account?.uid, session?.tokens?.accessToken, deviceIdsKey) {
-        controller.syncRealtime(context)
+        controller.syncRealtime()
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(locale) {
         controller.ensureLoaded(context)
     }
 
@@ -178,10 +187,8 @@ fun CloudConnectScreen(
                 password = ""
                 verificationCode = ""
                 verificationRequired = false
-                statusMessage = context.getString(R.string.cloud_status_login_success)
-                coroutineScope.launch {
-                    controller.refreshCloudLists(context)
-                }
+                accountStatus = CloudMessage(R.string.cloud_status_login_success)
+                controller.refreshCloudLists()
             }
             BambuCloudRepositoryResult.VerificationCodeRequired -> {
                 // 人机验证已通过、服务器已下发短信/邮箱验证码：重新打开登录框显示验证码输入。
@@ -189,7 +196,7 @@ fun CloudConnectScreen(
                 showGeetest = false
                 verificationRequired = true
                 showLoginDialog = true
-                statusMessage = context.getString(
+                accountStatus = CloudMessage(
                     if (loginRegion == BambuCloudRegion.GLOBAL) R.string.cloud_status_verify_email_required
                     else R.string.cloud_status_verify_required
                 )
@@ -202,37 +209,28 @@ fun CloudConnectScreen(
                         // 已带验证结果回提过一次仍要求验证 → 停止避免死循环。
                         captchaAttempted = false
                         showGeetest = false
-                        statusMessage = context.getString(R.string.cloud_status_captcha_loop)
+                        accountStatus = CloudMessage(R.string.cloud_status_captcha_loop)
                     }
                     captchaId.isNotBlank() -> {
                         // 触发人机验证：在 App 内弹出原生极验 v4 控件完成验证
-                        statusMessage = context.getString(R.string.cloud_status_captcha_required)
+                        accountStatus = CloudMessage(R.string.cloud_status_captcha_required)
                         showGeetest = true
                     }
                     else -> {
                         // 需要人机验证但缺 captchaId，无法弹控件
-                        statusMessage = context.getString(R.string.cloud_status_captcha_required)
+                        accountStatus = CloudMessage(R.string.cloud_status_captcha_required)
                     }
                 }
             }
             is BambuCloudRepositoryResult.Failure -> {
-                val loginFailureMessage = when (result.loginFailureReason) {
-                    BambuCloudLoginFailureReason.ACCOUNT_OR_PASSWORD_INCORRECT -> {
-                        context.getString(R.string.cloud_status_account_password_incorrect)
-                    }
-                    BambuCloudLoginFailureReason.VERIFICATION_CODE_INCORRECT -> {
-                        context.getString(R.string.cloud_status_verification_code_incorrect)
-                    }
-                    null -> result.message
-                }
-                statusMessage = context.getString(R.string.cloud_status_login_failed, loginFailureMessage)
+                accountStatus = CloudMessage(R.string.cloud_status_login_failed, CloudMessage(result.reasonId))
             }
         }
     }
 
     fun startPasswordLogin() {
         if (account.isBlank() || password.isBlank()) {
-            statusMessage = context.getString(R.string.cloud_status_missing_credentials)
+            accountStatus = CloudMessage(R.string.cloud_status_missing_credentials)
             return
         }
         captchaAttempted = false
@@ -244,7 +242,7 @@ fun CloudConnectScreen(
 
     fun startCodeLogin() {
         if (account.isBlank() || verificationCode.isBlank()) {
-            statusMessage = context.getString(R.string.cloud_status_missing_code)
+            accountStatus = CloudMessage(R.string.cloud_status_missing_code)
             return
         }
         captchaAttempted = false
@@ -278,7 +276,7 @@ fun CloudConnectScreen(
                     )
                     if (activeSession != null) {
                         IconButton(
-                            onClick = { controller.forceRefreshAll(context) },
+                            onClick = { controller.forceRefreshAll() },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
@@ -290,7 +288,12 @@ fun CloudConnectScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     CloudStatusPill(
-                        text = statusMessage,
+                        text = if (showAccountNotice) {
+                            stringResource(
+                                if (activeSession == null) R.string.cloud_status_not_logged_in
+                                else R.string.cloud_status_logged_in
+                            )
+                        } else statusMessage,
                         connected = activeSession != null
                     )
                     if (activeSession != null) {
@@ -306,6 +309,13 @@ fun CloudConnectScreen(
                             )
                         }
                     }
+                }
+                if (showAccountNotice && !showLoginDialog && !showGeetest) {
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 if (activeSession == null) {
                     NeuButton(
@@ -325,8 +335,8 @@ fun CloudConnectScreen(
             CloudPrinterCarousel(
                 printers = printers,
                 loading = printersLoading,
-                statusMessage = printerStatusMessage,
-                mqttStatusMessage = mqttStatusMessage,
+                statusMessage = printerStatusMessage?.resolve(resources).orEmpty(),
+                mqttStatusMessage = mqttStatusMessage?.resolve(resources).orEmpty(),
                 realtimeStatuses = realtimeStatuses
             )
             CloudFilamentLibraryCard(
@@ -334,11 +344,11 @@ fun CloudConnectScreen(
                 catalogInfo = filamentCatalogInfo,
                 loading = filamentsLoading,
                 syncing = filamentsSyncing,
-                statusMessage = filamentStatusMessage,
+                statusMessage = filamentStatusMessage?.resolve(resources).orEmpty(),
                 onSyncRemaining = ::syncFilamentRemainingToLocal,
                 onFilamentClick = { filament ->
                     selectedFilament = filament
-                    filamentDetailMessage = ""
+                    filamentDetailMessage = null
                 }
             )
         }
@@ -354,7 +364,7 @@ fun CloudConnectScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(stringResource(R.string.cloud_login_title))
+                    Text(stringResource(R.string.cloud_login_title), modifier = Modifier.weight(1f))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -386,7 +396,7 @@ fun CloudConnectScreen(
                                         verificationCode = ""
                                         captchaId = ""
                                         captchaAttempted = false
-                                        statusMessage = ""
+                                        accountStatus = null
                                     }
                                 },
                                 label = { Text(stringResource(if (region == BambuCloudRegion.CHINA)
@@ -499,7 +509,7 @@ fun CloudConnectScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        controller.logout(context)
+                        controller.logout()
                         showLogoutConfirm = false
                     }
                 ) {
@@ -523,14 +533,14 @@ fun CloudConnectScreen(
                 showGeetest = false
                 captchaAttempted = true
                 loginInProgress = true
-                statusMessage = context.getString(R.string.cloud_status_captcha_verifying)
+                accountStatus = CloudMessage(R.string.cloud_status_captcha_verifying)
                 coroutineScope.launch {
                     handleLoginResult(repository.loginWithPasswordAndCaptcha(account, password, captcha, loginRegion))
                 }
             },
-            onError = { msg ->
+            onError = { reasonId ->
                 showGeetest = false
-                statusMessage = context.getString(R.string.cloud_status_captcha_failed, msg)
+                accountStatus = CloudMessage(R.string.cloud_status_captcha_failed, CloudMessage(reasonId))
             },
             onDismiss = { showGeetest = false }
         )
@@ -541,28 +551,27 @@ fun CloudConnectScreen(
             filament = filament,
             catalogInfo = filamentCatalogInfo[filament.id],
             busy = filamentDetailBusy,
-            message = filamentDetailMessage,
+            message = filamentDetailMessage?.resolve(resources).orEmpty(),
             onDismiss = {
                 if (!filamentDetailBusy) {
                     selectedFilament = null
-                    filamentDetailMessage = ""
+                    filamentDetailMessage = null
                 }
             },
             onSave = { update ->
                 if (filamentDetailBusy) return@CloudFilamentDetailDialog
                 filamentDetailBusy = true
-                filamentDetailMessage = ""
+                filamentDetailMessage = null
                 coroutineScope.launch {
                     when (val result = repository.updateFilament(update)) {
                         BambuCloudFilamentMutationResult.Success -> {
-                            filamentStatusMessage = context.getString(R.string.cloud_filament_update_success)
-                            controller.refreshFilaments(context)
+                            controller.refreshFilaments(R.string.cloud_filament_update_success)
                             selectedFilament = null
                         }
                         is BambuCloudFilamentMutationResult.Failure -> {
-                            filamentDetailMessage = context.getString(
+                            filamentDetailMessage = CloudMessage(
                                 R.string.cloud_filament_update_failed,
-                                result.message
+                                CloudMessage(result.reasonId)
                             )
                         }
                     }
@@ -572,18 +581,17 @@ fun CloudConnectScreen(
             onDelete = {
                 if (filamentDetailBusy) return@CloudFilamentDetailDialog
                 filamentDetailBusy = true
-                filamentDetailMessage = ""
+                filamentDetailMessage = null
                 coroutineScope.launch {
                     when (val result = repository.deleteFilament(filament)) {
                         BambuCloudFilamentMutationResult.Success -> {
-                            filamentStatusMessage = context.getString(R.string.cloud_filament_delete_success)
-                            controller.refreshFilaments(context)
+                            controller.refreshFilaments(R.string.cloud_filament_delete_success)
                             selectedFilament = null
                         }
                         is BambuCloudFilamentMutationResult.Failure -> {
-                            filamentDetailMessage = context.getString(
+                            filamentDetailMessage = CloudMessage(
                                 R.string.cloud_filament_delete_failed,
-                                result.message
+                                CloudMessage(result.reasonId)
                             )
                         }
                     }
@@ -822,7 +830,7 @@ private fun CloudFilamentRow(
         if (filamentNumber.isNotBlank()) add(filamentNumber)
     }.joinToString("  |  ")
     val total = filament.totalNetWeightGrams.coerceAtLeast(0)
-    val net = filament.netWeightGrams.coerceAtLeast(0)
+    val net = filament.netWeightGrams
     val progress = if (total > 0) {
         (net.toFloat() / total.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -882,7 +890,7 @@ private fun CloudFilamentRow(
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = if (total > 0) {
+                text = if (total > 0 && net >= 0) {
                     stringResource(R.string.cloud_filament_weight, net, total)
                 } else {
                     stringResource(R.string.cloud_filament_weight_unknown)
@@ -914,12 +922,14 @@ private fun CloudFilamentDetailDialog(
     onDelete: () -> Unit
 ) {
     val unknown = stringResource(R.string.label_unknown)
-    val invalidWeightMessage = stringResource(R.string.cloud_filament_invalid_net_weight)
     var displayName by remember(filament.id) { mutableStateOf(filament.displayName.orEmpty()) }
-    var netWeightText by remember(filament.id) { mutableStateOf(filament.netWeightGrams.coerceAtLeast(0).toString()) }
+    var netWeightText by remember(filament.id) {
+        mutableStateOf(filament.netWeightGrams.takeIf { it >= 0 }?.toString().orEmpty())
+    }
     var note by remember(filament.id) { mutableStateOf(limitCloudFilamentNote(filament.note)) }
-    var localMessage by remember(filament.id) { mutableStateOf("") }
-    val effectiveMessage = localMessage.ifBlank { message }
+    var invalidWeight by remember(filament.id) { mutableStateOf(false) }
+    var confirmDelete by remember(filament.id) { mutableStateOf(false) }
+    val effectiveMessage = if (invalidWeight) stringResource(R.string.cloud_filament_invalid_net_weight) else message
     val title = displayName.ifBlank {
         filament.name.ifBlank {
             filament.type.ifBlank { unknown }
@@ -931,6 +941,36 @@ private fun CloudFilamentDetailDialog(
         netWeightText = netWeightText,
         note = note
     )
+
+    if (confirmDelete) {
+        AppAlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.dialog_delete_title)) },
+            text = {
+                Column {
+                    Text(filament.displayName.orEmpty().ifBlank { filament.name.ifBlank { filament.type } })
+                    CloudFilamentDetailLine(stringResource(R.string.cloud_filament_field_id), filament.id.toString())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    }
+                ) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+        return
+    }
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -961,7 +1001,7 @@ private fun CloudFilamentDetailDialog(
                     value = displayName,
                     onValueChange = {
                         displayName = it
-                        localMessage = ""
+                        invalidWeight = false
                     },
                     enabled = !busy,
                     singleLine = true,
@@ -973,7 +1013,7 @@ private fun CloudFilamentDetailDialog(
                     value = netWeightText,
                     onValueChange = {
                         netWeightText = it.filter(Char::isDigit)
-                        localMessage = ""
+                        invalidWeight = false
                     },
                     enabled = !busy,
                     singleLine = true,
@@ -987,7 +1027,7 @@ private fun CloudFilamentDetailDialog(
                     value = note,
                     onValueChange = {
                         note = limitCloudFilamentNote(it)
-                        localMessage = ""
+                        invalidWeight = false
                     },
                     enabled = !busy,
                     minLines = 1,
@@ -1059,11 +1099,11 @@ private fun CloudFilamentDetailDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && updateBuildResult !is CloudFilamentUpdateBuildResult.NoChanges,
+                enabled = !busy && filament.id > 0L && updateBuildResult !is CloudFilamentUpdateBuildResult.NoChanges,
                 onClick = {
                     when (val result = buildCloudFilamentUpdate(filament, displayName, netWeightText, note)) {
                         CloudFilamentUpdateBuildResult.InvalidNetWeight -> {
-                            localMessage = invalidWeightMessage
+                            invalidWeight = true
                         }
                         CloudFilamentUpdateBuildResult.NoChanges -> Unit
                         is CloudFilamentUpdateBuildResult.Update -> onSave(result.update)
@@ -1076,8 +1116,8 @@ private fun CloudFilamentDetailDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(
-                    enabled = !busy,
-                    onClick = onDelete
+                    enabled = !busy && filament.id > 0L,
+                    onClick = { confirmDelete = true }
                 ) {
                     Text(
                         text = stringResource(R.string.action_delete),
@@ -1103,19 +1143,15 @@ private fun CloudFilamentDetailLine(label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "$label:",
+            text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(86.dp)
+            modifier = Modifier.weight(0.75f)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
     }
@@ -1219,13 +1255,9 @@ private fun CloudPrinterCard(
     val productName = printer.productName.ifBlank { unknown }
     val progress = realtimeStatus?.progress ?: printer.progress?.coerceIn(0, 100)
     val taskName = realtimeStatus?.taskName?.ifBlank { realtimeStatus.taskId }?.ifBlank { null }
-        ?: printer.taskName.ifBlank { printer.taskId.ifBlank { unknown } }
-    val taskStatus = realtimeStatus?.gcodeState?.ifBlank { null }
-        ?: printer.taskStatus.ifBlank { unknown }
-    val hasTask = taskName != unknown ||
-        printer.taskId.isNotBlank() ||
-        taskStatus != unknown ||
-        progress != null
+        ?: printer.taskName.ifBlank { printer.taskId }
+    val taskStatus = realtimeStatus?.gcodeState?.ifBlank { null } ?: printer.taskStatus
+    val hasTask = taskName.isNotBlank() || taskStatus.isNotBlank() || progress != null
     var showAmsDialog by remember(printer.deviceId) { mutableStateOf(false) }
 
     Column(
@@ -1280,7 +1312,7 @@ private fun CloudPrinterCard(
                 val specLine = listOf(
                     printer.modelName,
                     printer.structure,
-                    printer.nozzleDiameter?.let { stringResource(R.string.cloud_printer_nozzle_diameter, formatNozzle(it)) }.orEmpty()
+                    printer.nozzleDiameter?.let { stringResource(R.string.cloud_printer_nozzle_diameter, formatTemperature(it)) }.orEmpty()
                 ).filter { it.isNotBlank() }.joinToString("  |  ")
                 if (specLine.isNotBlank()) {
                     Text(
@@ -1295,8 +1327,8 @@ private fun CloudPrinterCard(
         }
         CloudPrinterTaskBlock(
             hasTask = hasTask,
-            taskName = taskName,
-            taskStatus = taskStatus,
+            taskName = taskName.ifBlank { unknown },
+            taskStatus = formatPrintState(taskStatus),
             progress = progress,
             realtimeStatus = realtimeStatus
         )
@@ -1837,7 +1869,7 @@ private fun CloudAvatar(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = name.firstOrNull()?.uppercaseChar()?.toString().orEmpty().ifBlank { "B" },
+                text = name.firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Black,
                 fontSize = 28.sp,
@@ -1926,39 +1958,60 @@ private fun formatRemainingTime(minutes: Int): String {
     }
 }
 
-private fun formatNozzle(value: Double): String {
-    return if (value % 1.0 == 0.0) value.toInt().toString() else String.format("%.1f", value)
-}
-
+@Composable
 private fun formatCreateType(value: String, unknown: String): String {
     return when (value.trim().lowercase(Locale.ROOT)) {
-        "ams" -> "AMS"
-        "" -> unknown
-        else -> value
+        "ams" -> stringResource(R.string.cloud_ams_title)
+        "rfid" -> stringResource(R.string.cloud_filament_field_rfid)
+        "manual", "user" -> stringResource(R.string.cloud_filament_source_manual)
+        "auto", "automatic" -> stringResource(R.string.cloud_filament_source_auto)
+        "", "unknown" -> unknown
+        else -> stringResource(R.string.cloud_unknown_code, value)
     }
+}
+
+@Composable
+private fun formatPrintState(value: String): String = when (value.trim().uppercase(Locale.ROOT)) {
+    "", "UNKNOWN" -> stringResource(R.string.label_unknown)
+    "IDLE" -> stringResource(R.string.cloud_printer_task_idle)
+    "PENDING", "QUEUED", "WAITING" -> stringResource(R.string.cloud_print_queued)
+    "PREPARE", "PREPARING" -> stringResource(R.string.cloud_print_preparing)
+    "DOWNLOAD", "DOWNLOADING" -> stringResource(R.string.cloud_print_downloading)
+    "SLICING" -> stringResource(R.string.cloud_print_slicing)
+    "RUNNING", "PRINTING" -> stringResource(R.string.cost_state_printing)
+    "PAUSE", "PAUSED" -> stringResource(R.string.cloud_print_paused)
+    "FINISH", "FINISHED", "SUCCESS", "COMPLETED" -> stringResource(R.string.cloud_print_completed)
+    "STOP", "STOPPED" -> stringResource(R.string.cloud_print_stopped)
+    "CANCELED", "CANCELLED" -> stringResource(R.string.cost_failed_badge)
+    "FAIL", "FAILED", "ERROR" -> stringResource(R.string.cloud_print_failed)
+    else -> stringResource(R.string.cloud_unknown_code, value)
 }
 
 @Composable
 private fun formatCloudStatus(value: Int): String {
     return when (value) {
         0 -> stringResource(R.string.cloud_filament_status_normal)
-        else -> value.toString()
+        else -> stringResource(R.string.cloud_unknown_code, value.toString())
     }
 }
 
+@Composable
 private fun formatCloudTimestamp(seconds: Long, unknown: String): String {
     if (seconds <= 0L) return unknown
-    return runCatching {
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(seconds * 1000L))
-    }.getOrDefault(unknown)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
+    return remember(seconds, locale) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM, locale).format(Date(seconds * 1000L))
+    }
 }
 
+@Composable
 private fun formatTemperature(value: Double?): String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
     return value?.let {
         if (it % 1.0 == 0.0) {
             it.toInt().toString()
         } else {
-            String.format("%.1f", it)
+            String.format(locale, "%.1f", it)
         }
     } ?: "-"
 }

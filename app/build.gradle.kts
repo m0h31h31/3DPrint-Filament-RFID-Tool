@@ -28,8 +28,8 @@ android {
         applicationId = "com.m0h31h31.bamburfidreader"
         minSdk = 28
         targetSdk = 36
-        versionCode = 325
-        versionName = "3.2.5"
+        versionCode = 326
+        versionName = "3.2.6"
         val eventApiKey = localProperties.getProperty("EVENT_API_KEY", "")
         buildConfigField("String", "EVENT_API_KEY", "\"${escapeBuildConfigString(eventApiKey)}\"")
         val tagPackageKey = localProperties.getProperty("TAG_PACKAGE_KEY", "")
@@ -54,6 +54,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    // The language picker must also work offline for installs from an app bundle.
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 }
 

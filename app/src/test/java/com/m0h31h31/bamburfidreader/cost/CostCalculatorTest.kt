@@ -167,8 +167,8 @@ class CostCalculatorTest {
 
     @Test
     fun moneyFormatAndParseRoundTrip() {
-        assertEquals("¥12.34", Money.format(1234))
-        assertEquals("-¥1.00", Money.format(-100))
+        assertEquals("¥12.34", Money.format(1234, java.util.Locale.CHINA))
+        assertEquals("-¥1.00", Money.format(-100, java.util.Locale.CHINA))
         assertEquals(1234L, Money.parse("12.34"))
         assertEquals(1200L, Money.parse("¥12"))
     }

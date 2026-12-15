@@ -1,10 +1,11 @@
 package com.m0h31h31.bamburfidreader.ui.screens
 
 import android.annotation.SuppressLint
+import android.text.TextUtils
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,21 +19,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.m0h31h31.bamburfidreader.AppLanguage
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudCaptchaResult
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudRegion
 import com.m0h31h31.bamburfidreader.logging.logDebug
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val GEETEST_HOST_ASSET = "geetest_v4.html"
-// 极验 captcha_id 通常与注册域名绑定，使用所选站点的基址匹配 Origin/Referer。
+// GeeTest v4 的语言参数使用服务商定义的代码，独立于登录站点。
+internal fun geetestLanguage(locale: Locale): String = when (AppLanguage.forLocale(locale)) {
+    AppLanguage.SIMPLIFIED_CHINESE -> "zho"
+    AppLanguage.TRADITIONAL_CHINESE -> if (locale.country == "HK") "zho-hk" else "zho-tw"
+    AppLanguage.JAPANESE -> "jpn"
+    AppLanguage.KOREAN -> "kor"
+    AppLanguage.GERMAN -> "deu"
+    AppLanguage.FRENCH -> "fra"
+    AppLanguage.SPANISH -> "spa"
+    else -> "eng"
+}
 
 /**
  * 原生极验 v4（GeeTest v4）人机验证控件。
@@ -46,18 +60,23 @@ private const val GEETEST_HOST_ASSET = "geetest_v4.html"
 fun BambuGeetestCaptchaDialog(
     captchaId: String,
     onResult: (BambuCloudCaptchaResult) -> Unit,
-    onError: (String) -> Unit,
+    onError: (Int) -> Unit,
     onDismiss: () -> Unit,
     region: BambuCloudRegion = BambuCloudRegion.CHINA
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
+    val sdkLanguage = geetestLanguage(locale)
+    val loadingText = stringResource(R.string.cloud_captcha_loading)
     // 保证只回传一次
     val delivered = remember { AtomicBoolean(false) }
     val resultCallback = onResult
     val errorCallback = onError
-    val closeCallback = onDismiss
+    val closeCallback = {
+        if (!delivered.getAndSet(true)) onDismiss()
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = closeCallback,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -68,19 +87,17 @@ fun BambuGeetestCaptchaDialog(
             tonalElevation = 6.dp
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(R.string.cloud_captcha_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.CenterStart)
+                        modifier = Modifier.weight(1f)
                     )
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    ) {
+                    TextButton(onClick = closeCallback) {
                         Text(stringResource(R.string.action_close))
                     }
                 }
@@ -106,15 +123,10 @@ fun BambuGeetestCaptchaDialog(
                                             if (delivered.getAndSet(true)) return@post
                                             val result = parseCaptchaResult(json, captchaId)
                                             if (result == null) {
-                                                logDebug("Geetest result parse failed: $json")
-                                                delivered.set(false)
-                                                errorCallback("parse_failed")
+                                                logDebug("Geetest result parse failed")
+                                                errorCallback(R.string.cloud_captcha_invalid_result)
                                             } else {
-                                                logDebug(
-                                                    "Geetest solved: lot_number=" +
-                                                        result.lotNumber +
-                                                        ", gen_time=" + result.genTime
-                                                )
+                                                logDebug("Geetest result received")
                                                 resultCallback(result)
                                             }
                                         }
@@ -123,8 +135,15 @@ fun BambuGeetestCaptchaDialog(
                                     @JavascriptInterface
                                     fun onError(msg: String) {
                                         webView.post {
-                                            logDebug("Geetest error: $msg")
-                                            errorCallback(msg)
+                                            if (delivered.getAndSet(true)) return@post
+                                            logDebug("Geetest error")
+                                            errorCallback(
+                                                when (msg) {
+                                                    "sdk_not_loaded" -> R.string.cloud_captcha_load_failed
+                                                    "empty_validate" -> R.string.cloud_captcha_invalid_result
+                                                    else -> R.string.cloud_error_retry
+                                                }
+                                            )
                                         }
                                     }
 
@@ -139,19 +158,32 @@ fun BambuGeetestCaptchaDialog(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     view?.evaluateJavascript(
-                                        "window.startCaptcha(${JSONObject.quote(captchaId)})",
+                                        "window.startCaptcha(${JSONObject.quote(captchaId)}, ${JSONObject.quote(sdkLanguage)})",
                                         null
                                     )
                                 }
                             }
                             val html = runCatching {
                                 ctx.assets.open(GEETEST_HOST_ASSET).bufferedReader().use { it.readText() }
-                            }.getOrElse {
+                                    .replace("{{lang}}", TextUtils.htmlEncode(locale.toLanguageTag()))
+                                    .replace("{{loading}}", TextUtils.htmlEncode(loadingText))
+                            }.onFailure {
                                 logDebug("Geetest host asset load failed: ${it.message}")
-                                ""
+                            }.getOrNull()
+                            if (html.isNullOrBlank()) {
+                                post {
+                                    if (!delivered.getAndSet(true)) errorCallback(R.string.cloud_captcha_load_failed)
+                                }
+                            } else {
+                                loadDataWithBaseURL(region.captchaBaseUrl, html, "text/html", "utf-8", null)
                             }
-                            loadDataWithBaseURL(region.captchaBaseUrl, html, "text/html", "utf-8", null)
                         }
+                    },
+                    onRelease = { webView ->
+                        delivered.set(true)
+                        webView.stopLoading()
+                        webView.removeJavascriptInterface("BrrCaptcha")
+                        webView.destroy()
                     }
                 )
             }

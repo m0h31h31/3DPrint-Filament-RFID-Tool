@@ -102,7 +102,7 @@ fun WriteScreen(
             url = url,
             phone = phone,
             wifiSsid = wifiSsid,
-            wifiPassword = wifiPassword,
+            wifiPassword = if (wifiSecurity == WifiNdefSecurity.OPEN) "" else wifiPassword,
             wifiSecurity = wifiSecurity,
             appPackageName = appPackageName,
             deepLink = deepLink,
@@ -265,6 +265,7 @@ fun WriteScreen(
                             if (wifiSecurity != WifiNdefSecurity.OPEN) {
                                 NeuTextField(
                                     value = wifiPassword,
+                                    password = true,
                                     onValueChange = { wifiPassword = it },
                                     modifier = Modifier.fillMaxWidth(),
                                     enabled = !writePending,

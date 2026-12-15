@@ -52,7 +52,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,9 +65,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,6 +78,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.ui.components.localizedDescription
 import com.m0h31h31.bamburfidreader.cloud.BambuCloudTaskMaterial
 import com.m0h31h31.bamburfidreader.cost.CostCalculator
 import com.m0h31h31.bamburfidreader.cost.CostConfig
@@ -83,6 +88,8 @@ import com.m0h31h31.bamburfidreader.cost.FeeTarget
 import com.m0h31h31.bamburfidreader.cost.FeeUnit
 import com.m0h31h31.bamburfidreader.cost.MaterialPrice
 import com.m0h31h31.bamburfidreader.cost.Money
+import com.m0h31h31.bamburfidreader.cost.toCostDecimalOrNull
+import com.m0h31h31.bamburfidreader.cost.withCostDecimal
 import com.m0h31h31.bamburfidreader.cost.OrderView
 import com.m0h31h31.bamburfidreader.cost.OtherFee
 import com.m0h31h31.bamburfidreader.cost.PerGramPrice
@@ -94,6 +101,8 @@ import com.m0h31h31.bamburfidreader.ui.components.AppIcons
 import com.m0h31h31.bamburfidreader.ui.components.NeuButton
 import com.m0h31h31.bamburfidreader.ui.components.NeuPanel
 import com.m0h31h31.bamburfidreader.ui.components.neuBackground
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -122,15 +131,39 @@ fun CostScreen(modifier: Modifier = Modifier) {
         prices.associate { normalizeFilaId(it.filaId) to it.filaType.trim() }
     }
 
-    val orderViews = remember(tasks, orders, showHidden) {
-        buildOrderViews(tasks.filter { if (showHidden) it.hidden else !it.hidden }, orders)
+    // Store new auto-generated names as blank. Resolve old defaults only for merged orders,
+    // without changing task titles, custom names or the stored history.
+    val mergedOrderName = stringResource(R.string.cost_default_order_name)
+    val oldDefaults = remember(context, orders.isNotEmpty()) {
+        if (orders.isEmpty()) emptySet() else com.m0h31h31.bamburfidreader.AppLanguage.entries
+            .filter { it.tag.isNotEmpty() }
+            .mapTo(mutableSetOf()) { language ->
+                context.createConfigurationContext(android.content.res.Configuration().apply {
+                    setLocale(Locale.forLanguageTag(language.tag))
+                }).getString(R.string.cost_default_order_name)
+            }
+    }
+    val orderViews = remember(tasks, orders, showHidden, mergedOrderName) {
+        val mergedIds = tasks.mapNotNull { it.orderId }.groupingBy { it }.eachCount()
+        val displayOrders = orders.map {
+            if (it.name.isBlank() || ((mergedIds[it.id] ?: 0) > 1 && it.name in oldDefaults)) {
+                it.copy(name = mergedOrderName)
+            } else it
+        }
+        buildOrderViews(tasks.filter { if (showHidden) it.hidden else !it.hidden }, displayOrders)
     }
     val stats = remember(tasks, orders) {
         CostCalculator.computeStats(buildOrderViews(tasks.filter { !it.hidden }, orders))
     }
     val hiddenCount = remember(tasks) { tasks.count { it.hidden } }
 
-    val selected = remember { mutableStateListOf<Long>() }
+    val selected = remember(showHidden) { mutableStateListOf<Long>() }
+    LaunchedEffect(tasks) {
+        if (selected.isNotEmpty()) {
+            val available = tasks.asSequence().filter { !it.hidden && it.orderId == null }.map { it.id }.toSet()
+            selected.retainAll(available)
+        }
+    }
     var showQuote by remember { mutableStateOf(false) }
     var showConfig by remember { mutableStateOf(false) }
     var showPrices by remember { mutableStateOf(false) }
@@ -155,7 +188,6 @@ fun CostScreen(modifier: Modifier = Modifier) {
     var dragPointer by remember { mutableStateOf(Offset.Zero) }
     var hoverKey by remember { mutableStateOf<Long?>(null) }
     var listBoxOrigin by remember { mutableStateOf(Offset.Zero) }
-    val mergedOrderName = stringResource(R.string.cost_default_order_name)
     fun computeHover(pointer: Offset): Long? {
         val test = Offset(pointer.x, pointer.y - dragHitLiftPx)
         return coverBounds.entries.firstOrNull { (k, r) ->
@@ -181,6 +213,7 @@ fun CostScreen(modifier: Modifier = Modifier) {
         Spacer(Modifier.size(4.dp))
         CostStatsCard(stats.orderCount, stats.totalCostCents, stats.totalRevenueCents, stats.totalProfitCents, stats.marginPercent, stats.avgOrderValueCents)
         CostToolbar(
+            ready = controller.readyState.value,
             syncing = syncing,
             statusMessage = statusMessage,
             onSync = { controller.sync() },
@@ -221,6 +254,9 @@ fun CostScreen(modifier: Modifier = Modifier) {
                         // 显示隐藏模式下,所有展示的条目(含合并单)都是隐藏的
                         val hiddenView = showHidden
                         val key = ovKey(ov)
+                        DisposableEffect(key) {
+                            onDispose { coverBounds.remove(key) }
+                        }
                         OrderCard(
                             ov = ov,
                             selectable = ov.orderId == null && !hiddenView,
@@ -245,7 +281,7 @@ fun CostScreen(modifier: Modifier = Modifier) {
                                 val tgtKey = hoverKey
                                 if (src != null && tgtKey != null && tgtKey != dragSourceKey) {
                                     viewByKey[tgtKey]?.let { target ->
-                                        controller.mergeIntoTarget(listOf(src), target, mergedOrderName)
+                                        controller.mergeIntoTarget(listOf(src), target)
                                     }
                                 }
                                 resetDrag()
@@ -298,7 +334,7 @@ fun CostScreen(modifier: Modifier = Modifier) {
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
                     count = selected.size,
                     onMerge = {
-                        controller.aggregateIntoOrder(selected.toList(), context.getString(R.string.cost_default_order_name))
+                        controller.aggregateIntoOrder(selected.toList())
                         selected.clear()
                     },
                     onHide = {
@@ -333,7 +369,7 @@ private fun CostStatsCard(orders: Int, costCents: Long, revenueCents: Long, prof
             }
             Row(modifier = Modifier.fillMaxWidth()) {
                 StatItem(stringResource(R.string.cost_stat_profit), Money.format(profitCents), Modifier.weight(1f), profitColor(profitCents))
-                StatItem(stringResource(R.string.cost_stat_margin), String.format(Locale.getDefault(), "%.1f%%", marginPercent), Modifier.weight(1f))
+                StatItem(stringResource(R.string.cost_stat_margin), stringResource(R.string.format_percent_decimal, marginPercent), Modifier.weight(1f))
                 StatItem(stringResource(R.string.cost_stat_avg), Money.format(avgCents), Modifier.weight(1f))
             }
         }
@@ -356,16 +392,16 @@ private fun StatItem(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun CostToolbar(syncing: Boolean, statusMessage: String, onSync: () -> Unit, onQuote: () -> Unit, onConfig: () -> Unit, onPrices: () -> Unit) {
+private fun CostToolbar(ready: Boolean, syncing: Boolean, statusMessage: String, onSync: () -> Unit, onQuote: () -> Unit, onConfig: () -> Unit, onPrices: () -> Unit) {
     NeuPanel(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NeuButton(text = if (syncing) stringResource(R.string.cost_syncing) else stringResource(R.string.cost_sync), onClick = onSync, enabled = !syncing, modifier = Modifier.weight(1f))
-                NeuButton(text = stringResource(R.string.cost_quote), onClick = onQuote, modifier = Modifier.weight(1f))
+                NeuButton(text = if (syncing) stringResource(R.string.cost_syncing) else stringResource(R.string.cost_sync), onClick = onSync, enabled = ready && !syncing, modifier = Modifier.weight(1f))
+                NeuButton(text = stringResource(R.string.cost_quote), onClick = onQuote, enabled = ready, modifier = Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NeuButton(text = stringResource(R.string.cost_config), onClick = onConfig, modifier = Modifier.weight(1f))
-                NeuButton(text = stringResource(R.string.cost_prices), onClick = onPrices, modifier = Modifier.weight(1f))
+                NeuButton(text = stringResource(R.string.cost_config), onClick = onConfig, enabled = ready, modifier = Modifier.weight(1f))
+                NeuButton(text = stringResource(R.string.cost_prices), onClick = onPrices, enabled = ready, modifier = Modifier.weight(1f))
             }
             if (statusMessage.isNotBlank()) {
                 Text(statusMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -530,7 +566,7 @@ private fun OrderCard(
                     Text(
                         buildString {
                             append("${Money.format(ov.actualChargeCents)}  ")
-                            append("${stringResource(R.string.cost_profit_label)} ${Money.format(ov.profitCents)} (${String.format(Locale.getDefault(), "%.0f%%", ov.marginPercent)})")
+                            append("${stringResource(R.string.cost_profit_label)} ${Money.format(ov.profitCents)} (${stringResource(R.string.cost_margin_whole, ov.marginPercent)})")
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -683,10 +719,11 @@ private fun OrderActionButtons(
             EyeIconButton(open = true, onClick = onRestore, modifier = itemMod)
         } else {
             if (isOrder && tasksCount > 1) {
-                SmallButton(if (expanded) "−" else "+", onToggleExpand, modifier = itemMod)
+                val action = if (expanded) R.string.cost_collapse else R.string.cost_expand
+                SmallButton(if (expanded) "−" else "+", onToggleExpand, modifier = itemMod.localizedDescription(action))
             }
             EyeIconButton(open = false, onClick = onHide, modifier = itemMod)
-            SmallButton(localeCurrencySymbol(), onSetCharge, primary = true, modifier = itemMod)
+            SmallButton(Money.symbol(), onSetCharge, primary = true, modifier = itemMod.localizedDescription(R.string.cost_set_charge))
         }
     }
     if (vertical) {
@@ -697,14 +734,6 @@ private fun OrderActionButtons(
 }
 
 @Composable
-private fun localeCurrencySymbol(): String {
-    val locale = androidx.core.os.ConfigurationCompat
-        .getLocales(androidx.compose.ui.platform.LocalConfiguration.current)
-        .get(0)
-    return if (locale?.language.equals("zh", ignoreCase = true)) "¥" else "$"
-}
-
-@Composable
 private fun DragHandle(
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -712,6 +741,10 @@ private fun DragHandle(
     onDragCancel: () -> Unit
 ) {
     var coords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    val start by rememberUpdatedState(onDragStart)
+    val move by rememberUpdatedState(onDragMove)
+    val stop by rememberUpdatedState(onDragStop)
+    val cancel by rememberUpdatedState(onDragCancel)
     Box(
         modifier = Modifier
             .size(width = 44.dp, height = 32.dp)
@@ -720,13 +753,13 @@ private fun DragHandle(
             .onGloballyPositioned { coords = it }
             .pointerInput(Unit) {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { local -> coords?.let { onDragStart(it.localToWindow(local)) } },
+                    onDragStart = { local -> coords?.takeIf { it.isAttached }?.let { start(it.localToWindow(local)) } },
                     onDrag = { change, _ ->
                         change.consume()
-                        coords?.let { onDragMove(it.localToWindow(change.position)) }
+                        coords?.takeIf { it.isAttached }?.let { move(it.localToWindow(change.position)) }
                     },
-                    onDragEnd = { onDragStop() },
-                    onDragCancel = { onDragCancel() }
+                    onDragEnd = { stop() },
+                    onDragCancel = { cancel() }
                 )
             },
         contentAlignment = Alignment.Center
@@ -740,6 +773,31 @@ private fun DragHandle(
     }
 }
 
+/** Decode only the pixels the visible row needs. Request a larger image on demand. */
+@Composable
+private fun rememberCover(path: String, maxEdge: Int): ImageBitmap? {
+    var image by remember(path, maxEdge) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(path, maxEdge) {
+        if (path.isBlank()) return@LaunchedEffect
+        image = withContext(Dispatchers.IO) {
+            if (!File(path).isFile) return@withContext null
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, options)
+            if (options.outWidth <= 0 || options.outHeight <= 0) return@withContext null
+            var edge = maxOf(options.outWidth, options.outHeight)
+            var sample = 1
+            while (edge > maxEdge.coerceAtLeast(1) && sample < (1 shl 30)) {
+                edge /= 2
+                sample *= 2
+            }
+            options.inJustDecodeBounds = false
+            options.inSampleSize = sample
+            BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+        }
+    }
+    return image
+}
+
 @Composable
 private fun CoverImage(
     path: String,
@@ -748,9 +806,8 @@ private fun CoverImage(
     isDropTarget: Boolean = false,
     interactive: Boolean = true
 ) {
-    val image = remember(path) {
-        if (path.isNotBlank() && File(path).exists()) runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() else null
-    }
+    val pixels = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    val image = rememberCover(path, pixels)
     var showLarge by remember(path) { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -761,8 +818,8 @@ private fun CoverImage(
             .then(if (interactive && image != null && !isDropTarget) Modifier.clickable { showLarge = true } else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        if (image != null) Image(bitmap = image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text("3D", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (image != null) Image(bitmap = image, contentDescription = stringResource(R.string.cost_model_preview), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(stringResource(R.string.model_placeholder), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (isDropTarget) {
             Box(
                 modifier = Modifier
@@ -780,6 +837,7 @@ private fun CoverImage(
         }
     }
     if (showLarge && image != null) {
+        val fullPreview = rememberCover(path, LocalResources.current.displayMetrics.widthPixels.coerceAtMost(1440))
         com.m0h31h31.bamburfidreader.ui.components.AppDialog(
             onDismissRequest = { showLarge = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
@@ -808,8 +866,8 @@ private fun CoverImage(
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    bitmap = image,
-                    contentDescription = null,
+                    bitmap = fullPreview ?: image,
+                    contentDescription = stringResource(R.string.cost_model_preview),
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     contentScale = ContentScale.Fit
                 )
@@ -823,8 +881,8 @@ private fun CoverImage(
 @Composable
 private fun ChargeDialog(ov: OrderView, onSave: (Long) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(if (ov.actualChargeCents > 0) Money.toPlain(ov.actualChargeCents) else "") }
-    val cents = Money.parse(text) ?: 0L
-    val profit = cents - ov.costCents
+    val cents = if (text.isBlank()) 0L else Money.parse(text)
+    val profit = (cents ?: 0L) - ov.costCents
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.cost_set_charge)) },
@@ -835,7 +893,7 @@ private fun ChargeDialog(ov: OrderView, onSave: (Long) -> Unit, onDismiss: () ->
                 Text("${stringResource(R.string.cost_profit_label)}: ${Money.format(profit)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = profitColor(profit))
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(Money.parse(text) ?: 0L) }) { Text(stringResource(R.string.action_confirm)) } },
+        confirmButton = { TextButton(enabled = cents != null, onClick = { cents?.let(onSave) }) { Text(stringResource(R.string.action_confirm)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
@@ -868,7 +926,7 @@ private fun DetailDialog(ov: OrderView, controller: CostController, materialType
                         BreakdownLine(stringResource(R.string.cost_actual_short), ov.actualChargeCents)
                         Row(modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.cost_profit_label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text("${Money.format(ov.profitCents)} (${String.format(Locale.getDefault(), "%.0f%%", ov.marginPercent)})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = profitColor(ov.profitCents))
+                            Text("${Money.format(ov.profitCents)} (${stringResource(R.string.cost_margin_whole, ov.marginPercent)})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = profitColor(ov.profitCents))
                         }
                     }
                 }
@@ -884,16 +942,17 @@ private fun DetailTaskSection(t: PrintTaskRow, bd: CostBreakdown, controller: Co
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(t.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             InfoRow(stringResource(R.string.cost_detail_device), "${t.deviceName} ${t.deviceModel}".trim())
-            InfoRow(stringResource(R.string.cost_detail_start), formatDateTime(t.startTimeMillis))
+            InfoRow(stringResource(R.string.cost_detail_start), formatDate(t.startTimeMillis, "yyyy-MM-dd HH:mm:ss"))
             InfoRow(stringResource(R.string.cost_detail_duration), formatDuration(t.costTimeSeconds))
-            InfoRow(stringResource(R.string.cost_detail_weight), "%.1fg".format(t.weightGrams))
+            InfoRow(stringResource(R.string.cost_detail_weight), stringResource(R.string.cost_weight_format, t.weightGrams))
             if (t.repetitions > 1) InfoRow(stringResource(R.string.cost_detail_reps), "×${t.repetitions}")
             HorizontalDivider()
             t.materials.forEach { m ->
                 val price = controller.priceFor(m.filamentId)
                 val sub = Math.round(PerGramPrice.materialCents(m.weightGrams, price))
                 val name = m.filamentType.ifBlank { m.filamentId }.ifBlank { "?" }
-                BreakdownLine("$name ${"%.1f".format(m.weightGrams)}g × ${Money.symbol()}${PerGramPrice.toPlain(price)}/g", sub)
+                val weight = stringResource(R.string.cost_weight_format, m.weightGrams)
+                BreakdownLine("$name $weight × ${pricePerGram(price)}", sub)
             }
             BreakdownLine(stringResource(R.string.cost_bd_material), bd.materialCents)
             BreakdownLine(stringResource(R.string.cost_bd_electricity), bd.electricityCents)
@@ -926,9 +985,9 @@ private fun QuoteDialog(config: CostConfig, prices: List<MaterialPrice>, onDismi
     var pricePerG by remember { mutableStateOf(PerGramPrice.toPlain(config.defaultPricePerGCents)) }
 
     val input = QuoteInput(
-        weightGrams = weight.toDoubleOrNull() ?: 0.0,
+        weightGrams = weight.toCostDecimalOrNull() ?: 0.0,
         pricePerGCents = PerGramPrice.parse(pricePerG) ?: config.defaultPricePerGCents,
-        estTimeSeconds = ((timeMin.toDoubleOrNull() ?: 0.0) * 60).toInt(),
+        estTimeSeconds = ((timeMin.toCostDecimalOrNull() ?: 0.0) * 60).toInt(),
         deviceModel = "",
         colorCount = colors.toIntOrNull() ?: 1,
         plateCount = plates.toIntOrNull() ?: 1
@@ -972,7 +1031,7 @@ private fun QuoteDialog(config: CostConfig, prices: List<MaterialPrice>, onDismi
                     BreakdownLine(stringResource(R.string.cost_bd_electricity), q.electricityCents)
                     BreakdownLine(stringResource(R.string.cost_bd_depreciation), q.depreciationCents)
                     if (q.multicolorCents != 0L) BreakdownLine(stringResource(R.string.cost_bd_multicolor), q.multicolorCents)
-                    BreakdownLine("${stringResource(R.string.cost_bd_markup)} ×${config.quoteMarkup}", q.markedUpCents)
+                    BreakdownLine("${stringResource(R.string.cost_bd_markup)} ×${config.quoteMarkup.toString().withCostDecimal()}", q.markedUpCents)
                     if (q.serviceCents != 0L) BreakdownLine(stringResource(R.string.cost_cfg_service), q.serviceCents)
                     if (q.shippingCents != 0L) BreakdownLine(stringResource(R.string.cost_cfg_shipping), q.shippingCents)
                     config.otherFees.filter { it.appliesToQuote() }.forEach { fee ->
@@ -1028,7 +1087,7 @@ private fun MaterialSearchField(prices: List<MaterialPrice>, selected: MaterialP
         ) {
             filtered.forEach { p ->
                 DropdownMenuItem(
-                    text = { Text("${p.filaType} (${p.filaId})  ${Money.symbol()}${PerGramPrice.toPlain(p.pricePerGCents)}/g") },
+                    text = { Text("${p.filaType} (${p.filaId})  ${pricePerGram(p.pricePerGCents)}") },
                     onClick = { onSelect(p); query = p.filaType; expanded = false }
                 )
             }
@@ -1041,9 +1100,9 @@ private fun ConfigDialog(config: CostConfig, onSave: (CostConfig) -> Unit, onDis
     var electricity by remember { mutableStateOf(Money.toPlain(config.electricityPerKwhCents)) }
     var service by remember { mutableStateOf(Money.toPlain(config.serviceFeeCents)) }
     var shipping by remember { mutableStateOf(Money.toPlain(config.baseShippingCents)) }
-    var waste by remember { mutableStateOf((config.multicolorWasteFactor * 100).toString()) }
+    var waste by remember { mutableStateOf((config.multicolorWasteFactor * 100).toString().withCostDecimal()) }
     var surcharge by remember { mutableStateOf(Money.toPlain(config.multicolorSurchargeCents)) }
-    var markup by remember { mutableStateOf(config.quoteMarkup.toString()) }
+    var markup by remember { mutableStateOf(config.quoteMarkup.toString().withCostDecimal()) }
     var minOrder by remember { mutableStateOf(Money.toPlain(config.minOrderCents)) }
     var rounding by remember { mutableStateOf(Money.toPlain(config.roundingCents)) }
     var defaultPrice by remember { mutableStateOf(PerGramPrice.toPlain(config.defaultPricePerGCents)) }
@@ -1117,7 +1176,7 @@ private fun ConfigDialog(config: CostConfig, onSave: (CostConfig) -> Unit, onDis
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = { otherFees.remove(fee) }, modifier = Modifier.size(36.dp)) {
-                                Icon(AppIcons.DeleteOutline, contentDescription = null)
+                                Icon(AppIcons.DeleteOutline, contentDescription = stringResource(R.string.action_delete))
                             }
                         }
                     }
@@ -1132,9 +1191,9 @@ private fun ConfigDialog(config: CostConfig, onSave: (CostConfig) -> Unit, onDis
                         electricityPerKwhCents = Money.parse(electricity) ?: config.electricityPerKwhCents,
                         serviceFeeCents = Money.parse(service) ?: config.serviceFeeCents,
                         baseShippingCents = Money.parse(shipping) ?: config.baseShippingCents,
-                        multicolorWasteFactor = (waste.toDoubleOrNull() ?: (config.multicolorWasteFactor * 100)) / 100.0,
+                        multicolorWasteFactor = (waste.toCostDecimalOrNull() ?: (config.multicolorWasteFactor * 100)) / 100.0,
                         multicolorSurchargeCents = Money.parse(surcharge) ?: config.multicolorSurchargeCents,
-                        quoteMarkup = markup.toDoubleOrNull() ?: config.quoteMarkup,
+                        quoteMarkup = markup.toCostDecimalOrNull() ?: config.quoteMarkup,
                         minOrderCents = Money.parse(minOrder) ?: config.minOrderCents,
                         roundingCents = Money.parse(rounding) ?: config.roundingCents,
                         defaultPricePerGCents = PerGramPrice.parse(defaultPrice) ?: config.defaultPricePerGCents,
@@ -1402,15 +1461,17 @@ private fun quoteOtherFeeCents(fee: OtherFee, input: QuoteInput): Long = when (f
 @Composable
 private fun profitColor(cents: Long): Color = if (cents >= 0) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
 
+@Composable
 private fun materialsSummary(
     materials: List<BambuCloudTaskMaterial>,
     fallbackWeight: Double,
     materialTypesByFilaId: Map<String, String>
 ): String {
-    if (materials.isEmpty()) return "%.1fg".format(fallbackWeight)
+    val resources = LocalResources.current
+    if (materials.isEmpty()) return resources.getString(R.string.cost_weight_format, fallbackWeight)
     return materials.joinToString(" · ") { m ->
         val t = displayMaterialType(m, materialTypesByFilaId)
-        "$t ${"%.1f".format(m.weightGrams)}g"
+        "$t ${resources.getString(R.string.cost_weight_format, m.weightGrams)}"
     }
 }
 
@@ -1422,7 +1483,7 @@ private fun CostSearchField(query: String, onChange: (String) -> Unit, modifier:
         singleLine = true,
         placeholder = { Text(stringResource(R.string.cost_search), style = MaterialTheme.typography.bodySmall) },
         trailingIcon = if (query.isNotEmpty()) ({
-            IconButton(onClick = { onChange("") }) { Icon(AppIcons.Close, contentDescription = null) }
+            IconButton(onClick = { onChange("") }) { Icon(AppIcons.Close, contentDescription = stringResource(R.string.cost_clear_search)) }
         }) else null,
         textStyle = MaterialTheme.typography.bodyMedium,
         modifier = modifier
@@ -1441,15 +1502,17 @@ private fun matchesQuery(ov: OrderView, query: String): Boolean {
 }
 
 /** 合并订单主条目:跨所有任务按耗材类型合计克重。 */
+@Composable
 private fun aggregateMaterials(tasks: List<PrintTaskRow>, materialTypesByFilaId: Map<String, String>): String {
     val all = tasks.flatMap { it.materials }
-    if (all.isEmpty()) return "%.1fg".format(tasks.sumOf { it.weightGrams })
+    val resources = LocalResources.current
+    if (all.isEmpty()) return resources.getString(R.string.cost_weight_format, tasks.sumOf { it.weightGrams })
     val byType = LinkedHashMap<String, Double>()
     all.forEach { m ->
         val t = displayMaterialType(m, materialTypesByFilaId)
         byType[t] = (byType[t] ?: 0.0) + m.weightGrams
     }
-    return byType.entries.joinToString(" · ") { "${it.key} ${"%.1f".format(it.value)}g" }
+    return byType.entries.joinToString(" · ") { "${it.key} ${resources.getString(R.string.cost_weight_format, it.value)}" }
 }
 
 private fun displayMaterialType(
@@ -1462,14 +1525,21 @@ private fun displayMaterialType(
 
 private fun normalizeFilaId(value: String): String = value.trim().uppercase(Locale.US)
 
+@Composable
+private fun pricePerGram(price: Long): String =
+    stringResource(R.string.cost_unit_price_format, Money.symbol() + PerGramPrice.toPlain(price))
+
+@Composable
 private fun formatDuration(seconds: Int): String {
     val h = seconds / 3600
     val m = (seconds % 3600) / 60
-    return if (h > 0) "${h}h${m}m" else "${m}m"
+    return if (h > 0) stringResource(R.string.cost_duration_long, h, m)
+    else stringResource(R.string.cost_duration_short, m)
 }
 
-private val dateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-private fun formatDate(millis: Long): String = if (millis > 0) dateFormat.format(Date(millis)) else "--"
-
-private val dateTimeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-private fun formatDateTime(millis: Long): String = if (millis > 0) dateTimeFormat.format(Date(millis)) else "--"
+@Composable
+private fun formatDate(millis: Long, pattern: String = "MM-dd HH:mm"): String {
+    if (millis <= 0) return "--"
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    return remember(millis, pattern, locale) { SimpleDateFormat(pattern, locale).format(Date(millis)) }
+}

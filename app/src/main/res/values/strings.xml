@@ -356,7 +356,7 @@
     <string name="misc_read_all_title">Read All Data Notice</string>
     <string name="misc_read_all_message">Reading all data will slow scanning down. Files will be saved under Android/data/com.m0h31h31.bamburfidreader/rfid_file/self_xxxxx. Enable it?</string>
     <string name="misc_import_db_title">Import Database</string>
-    <string name="misc_import_db_message">Importing the database will overwrite the current local filament database. Continue?</string>
+    <string name="misc_import_db_message">Importing replaces local data. Shared tag libraries missing from the backup will be kept. Continue?</string>
     <string name="misc_confirm_import">Import</string>
     <string name="misc_format_tag">Format Tag</string>
     <string name="misc_cancel_format">Cancel Format</string>
@@ -488,7 +488,7 @@
     <string name="creality_write_config_title">Write Configuration</string>
     <string name="creality_btn_clear">Clear</string>
     <string name="creality_min_max_temp">%1$d–%2$d °C</string>
-    <string name="misc_cuid_test_disclaimer">This feature is not 100% accurate. Please rely on the actual AMS response as the definitive result.</string>
+    <string name="misc_cuid_test_disclaimer" formatted="false">This feature is not 100% accurate. Please rely on the actual AMS response as the definitive result.</string>
     <string name="misc_cuid_detecting">Detecting...</string>
     <string name="cuid_detail_no_mifare">Tag does not support MIFARE Classic</string>
     <string name="cuid_detail_read_block0_failed">Failed to read block 0</string>
@@ -502,7 +502,7 @@
 
     <string name="anomaly_report_button">Report Anomaly</string>
     <string name="anomaly_dialog_title">Report Anomalous Tag</string>
-    <string name="anomaly_dialog_message">IF his filament data fails AMS recognition, or if the AMS reports it cannot identify this tag, please submit a report. Reported tags will be marked as anomalous in the shared library. Please report honestly — do not submit false reports.</string>
+    <string name="anomaly_dialog_message">If the AMS cannot recognize this filament or read the tag, please report it. Reported tags will be marked as anomalous in the shared library. Please report honestly — do not submit false reports.</string>
     <string name="anomaly_dialog_confirm">Submit Report</string>
     <string name="anomaly_dialog_cancel">Cancel</string>
     <string name="anomaly_report_success">Report submitted</string>
@@ -551,7 +551,7 @@
     <string name="downloading_tag_package">Downloading…</string>
     <string name="download_tag_package_failed">Download failed, please check your network and try again</string>
     <string name="download_not_allowed_title">Download Not Allowed</string>
-    <string name="download_not_allowed_boost_hint">If you have boosted MakerWord, contact the admin to enable download access.</string>
+    <string name="download_not_allowed_boost_hint">If you boosted the author’s model on MakerWorld, contact the administrator to enable downloads.</string>
     <string name="action_ok">OK</string>
     <string name="downloading_tag_package_brand">Downloading %1$s tag package…</string>
     <string name="dl_state_connecting">Connecting to server…</string>
@@ -866,14 +866,14 @@
     <!-- TTS speech assembly -->
     <string name="tts_material_type_format">Material type %1$s</string>
     <string name="tts_color_format">Color %1$s</string>
-    <string name="tts_separator">, </string>
+    <string name="tts_separator">,\u0020</string>
     <string name="brand_bambu">Bambu</string>
     <string name="brand_snapmaker">Snapmaker</string>
     <string name="content_logo_creality">Creality</string>
     <string name="content_logo_snapmaker">Snapmaker</string>
-    <string name="tag_cuid_keys_original_uid_header">=== 原UID(%1$s)派生密钥 ===</string>
-    <string name="tag_cuid_keys_target_uid_header">=== 目标UID(%1$s)派生密钥 ===</string>
-    <string name="tag_cuid_keys_ff_fixed_header">=== FF固定秘钥 ===</string>
+    <string name="tag_cuid_keys_original_uid_header">=== Derived keys for original UID (%1$s) ===</string>
+    <string name="tag_cuid_keys_target_uid_header">=== Derived keys for target UID (%1$s) ===</string>
+    <string name="tag_cuid_keys_ff_fixed_header">=== Fixed FF keys ===</string>
     <string name="tag_cuid_key_entry_a">S%1$d A: %2$s</string>
     <string name="tag_cuid_key_entry_b">S%1$d B: %2$s</string>
 
@@ -973,7 +973,7 @@
     <string name="nfc_compat_fail_no_uid">NFC compatibility test failed: unable to read UID</string>
     <string name="nfc_compat_fail_no_mifare">NFC compatibility test failed: the current tag is not MIFARE Classic, or the phone system does not expose MIFARE Classic</string>
     <string name="nfc_compat_testing_mode_format">Testing %1$s mode...</string>
-    <string name="nfc_compat_summary_separator">; </string>
+    <string name="nfc_compat_summary_separator">;\u0020</string>
     <string name="nfc_compat_read_ok">read OK</string>
     <string name="nfc_compat_read_failed">read failed</string>
     <string name="nfc_compat_write_ok">/write OK</string>
@@ -1018,7 +1018,7 @@
     <string name="cost_restore">Restore</string>
     <string name="cost_no_data">No print history yet. Tap Sync.</string>
     <string name="cost_order_items">%1$d items</string>
-    <string name="cost_order_items_more">etc. %1$d items</string>
+    <string name="cost_order_items_more">, %1$d items in total</string>
     <string name="cost_search">Search jobs / materials</string>
     <string name="cost_actual_short">Charged</string>
     <string name="cost_fee_target_cost">Cost</string>
@@ -1081,12 +1081,94 @@
     <string name="cost_fee_unit_plate">plate</string>
     <string name="cost_fee_unit_second">sec</string>
     <string name="cost_prices_title">Material prices</string>
-    <string name="cost_prices_subtitle">Material price per gram, yuan/g</string>
+    <string name="cost_prices_subtitle">Filament price per gram ($/g)</string>
     <string name="cost_prices_search">Search</string>
     <string name="cost_price_save">Save</string>
-    <string name="cloud_region_label">账号所属站点</string>
-    <string name="cloud_region_china">中国站</string>
-    <string name="cloud_region_global">国际站</string>
+    <string name="cloud_region_label">Account region</string>
+    <string name="cloud_region_china">China</string>
+    <string name="cloud_region_global">Global</string>
     <string name="cloud_status_verify_email_required">Please check your email for the verification code and enter it below.</string>
     <string name="cloud_login_password_help">If you forgot your password or do not know it, go to your personal settings on MakerWorld to reset or set a password, then log in again.</string>
+
+    <string name="app_language">App language</string>
+    <string name="app_language_system">Follow system</string>
+    <string name="app_language_automatic">Follow system · %1$s</string>
+    <!-- Keep language names readable in their own scripts in every locale. -->
+    <string name="model_placeholder" translatable="false">3D</string>
+    <string name="app_language_en" translatable="false">English</string>
+    <string name="app_language_zh_cn" translatable="false">简体中文</string>
+    <string name="app_language_zh_tw" translatable="false">繁體中文</string>
+    <string name="app_language_ja" translatable="false">日本語</string>
+    <string name="app_language_ko" translatable="false">한국어</string>
+    <string name="app_language_de" translatable="false">Deutsch</string>
+    <string name="app_language_fr" translatable="false">Français</string>
+    <string name="app_language_es" translatable="false">Español</string>
+
+    <string name="failure_invalid_archive">Invalid or damaged archive</string>
+    <string name="failure_file_unavailable">File not found or no longer accessible</string>
+    <string name="failure_storage_full">Not enough storage space</string>
+    <string name="failure_database">Could not access the database</string>
+    <string name="failure_permission">Permission denied</string>
+    <string name="failure_invalid_data">Invalid data format</string>
+    <string name="filament_diameter_precise">%1$.3f %2$s</string>
+    <string name="nfc_compat_result_summary">%1$s: %2$s%3$s · %4$d ms</string>
+    <string name="cost_duration_short">%1$d min</string>
+    <string name="cost_duration_long">%1$d h %2$d min</string>
+    <string name="cost_weight_format">%1$.1f g</string>
+    <string name="cost_unit_price_format">%1$s/g</string>
+    <string name="cost_clear_search">Clear search</string>
+    <string name="cloud_captcha_loading">Loading verification…</string>
+    <string name="cloud_captcha_load_failed">Could not load the verification screen. Check your connection and try again.</string>
+    <string name="cloud_captcha_invalid_result">Incomplete verification data. Please try again.</string>
+    <string name="cloud_error_retry">Please try again later.</string>
+    <string name="cloud_error_network">Check your connection and try again.</string>
+    <string name="cloud_error_sign_in">Sign in again to continue.</string>
+    <string name="cloud_error_not_allowed">The server denied this request.</string>
+    <string name="cloud_error_too_many">Too many requests. Try again later.</string>
+    <string name="cloud_error_service">The service is temporarily unavailable.</string>
+    <string name="cloud_error_no_session">The server did not return a valid session. Please sign in again.</string>
+    <string name="cloud_error_inventory">Could not update the local inventory.</string>
+    <string name="cloud_print_preparing">Preparing to print</string>
+    <string name="cloud_print_slicing">Slicing</string>
+    <string name="cloud_print_queued">Queued</string>
+    <string name="cloud_print_paused">Paused</string>
+    <string name="cloud_print_completed">Print complete</string>
+    <string name="cloud_print_stopped">Stopped</string>
+    <string name="cloud_print_failed">Print failed</string>
+    <string name="cloud_print_downloading">Downloading print file</string>
+    <string name="cloud_filament_source_manual">Manual entry</string>
+    <string name="cloud_filament_source_auto">Automatic</string>
+    <string name="cloud_unknown_code">Unknown (%1$s)</string>
+    <string name="web_sample_pla_basic">PLA Basic</string>
+    <string name="web_sample_pla_matte">PLA Matte</string>
+    <string name="web_sample_petg_hf">PETG HF</string>
+    <string name="web_sample_abs">ABS</string>
+    <string name="web_sample_jade_white">Jade White</string>
+    <string name="web_sample_card_uid">06FF8FC9</string>
+    <string name="web_sample_tray_suffix">A0</string>
+    <string name="web_sample_production_date">2025-12-10 13:36</string>
+    <string name="web_style_web">Web</string>
+    <string name="snapmaker_type_reserved">Reserved</string>
+    <string name="snapmaker_type_unknown">Unknown (%1$d)</string>
+    <string name="creality_weight_kg">%1$d kg</string>
+    <string name="reader_temperature_value">%1$d °C</string>
+    <string name="reader_drying_value">%1$d °C / %2$d h</string>
+    <string name="reader_diameter_value">%1$.2f mm</string>
+    <string name="reader_card_uid_value">Card UID: %1$s</string>
+    <string name="tag_clear_color_filter">Clear color filter</string>
+    <string name="weight_decrease_gram">Decrease by 1 gram</string>
+    <string name="weight_increase_gram">Increase by 1 gram</string>
+    <string name="reader_voice_toggle">Voice announcements</string>
+    <string name="creality_color_sv">Saturation and brightness</string>
+
+    <string name="tag_download_permission_denied">This device doesn’t have permission to download tag packages.</string>
+    <string name="tag_download_share_first">Enable Auto Share and scan at least three tags before downloading.</string>
+    <string name="tag_download_no_tags">No tags are available for download yet. Try again later.</string>
+    <string name="tag_download_device_id_missing">The device ID is missing. Restart the app and try again.</string>
+
+    <string name="cost_model_preview">3D model preview</string>
+    <string name="cost_margin_whole">%1$.0f%%</string>
+    <string name="camera_unavailable">No camera app is available.</string>
+    <string name="storage_working">Processing local data…</string>
+    <string name="config_update_failed">Could not update the configuration. Please try again.</string>
 </resources>

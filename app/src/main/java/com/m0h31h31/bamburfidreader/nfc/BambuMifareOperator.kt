@@ -105,10 +105,11 @@ object BambuMifareOperator {
         )
         val uidHex = uid.toHex()
         val sectorKeys = runCatching { deriveBambuKeys(uid) }.getOrElse { error ->
+            appendLog("E", "Key derivation failed: ${error.message}")
             return BambuNfcResult.Failure(
                 message = context.nfcText(
                     R.string.bambu_nfc_key_derivation_failed_format,
-                    error.message.orEmpty()
+                    context.nfcText(R.string.bambu_nfc_cause_unknown)
                 ),
                 uidHex = uidHex
             )
@@ -205,7 +206,7 @@ object BambuMifareOperator {
         } catch (e: Exception) {
             appendLog("E", "Bambu operator failed: ${e.javaClass.simpleName}: ${e.message}")
             val kind = MifareClassicSession.classifyError(e)
-            val cause = causeText(context, kind, e.message.orEmpty())
+            val cause = causeText(context, kind)
             BambuNfcResult.Failure(
                 message = if (MifareClassicSession.isStaleErrorKind(kind)) {
                     context.nfcText(R.string.bambu_nfc_retap_format, cause)
@@ -796,7 +797,7 @@ object BambuMifareOperator {
     ): BambuNfcResult.Failure {
         val kind = MifareClassicSession.classifyStaleMessage(message)
         return BambuNfcResult.Failure(
-            message = context.nfcText(R.string.bambu_nfc_retap_format, causeText(context, kind, message)),
+            message = context.nfcText(R.string.bambu_nfc_retap_format, causeText(context, kind)),
             uidHex = uidHex,
             keyA0Hex = sectorKeys.getOrNull(0)?.first?.toHex().orEmpty(),
             keyB0Hex = sectorKeys.getOrNull(0)?.second?.toHex().orEmpty(),
@@ -810,28 +811,27 @@ object BambuMifareOperator {
         val kind = MifareClassicSession.classifyStaleMessage(message)
         return BambuNfcResult.Message(
             false,
-            context.nfcText(R.string.bambu_nfc_retap_format, causeText(context, kind, message))
+            context.nfcText(R.string.bambu_nfc_retap_format, causeText(context, kind))
         )
     }
 
-    /** 把失败类型翻译成本地化的原因短语；OTHER 时退回原始异常消息。 */
+    /** 把失败类型翻译成本地化的原因短语，原始异常保留在诊断日志中。 */
     private fun causeText(
         context: Context,
-        kind: MifareClassicSession.NfcErrorKind,
-        rawMessage: String
+        kind: MifareClassicSession.NfcErrorKind
     ): String = when (kind) {
         MifareClassicSession.NfcErrorKind.TAG_LOST -> context.nfcText(R.string.bambu_nfc_cause_tag_lost)
         MifareClassicSession.NfcErrorKind.TAG_OUT_OF_DATE -> context.nfcText(R.string.bambu_nfc_cause_tag_out_of_date)
         MifareClassicSession.NfcErrorKind.TRANSCEIVE_FAILED -> context.nfcText(R.string.bambu_nfc_cause_transceive)
         MifareClassicSession.NfcErrorKind.IO_ERROR -> context.nfcText(R.string.bambu_nfc_cause_io)
-        MifareClassicSession.NfcErrorKind.OTHER -> rawMessage.ifBlank { context.nfcText(R.string.bambu_nfc_cause_unknown) }
+        MifareClassicSession.NfcErrorKind.OTHER -> context.nfcText(R.string.bambu_nfc_cause_unknown)
     }
 
     private fun retryExhaustedText(
         context: Context,
         kind: MifareClassicSession.NfcErrorKind?
     ): String {
-        val cause = if (kind != null) causeText(context, kind, "") else context.nfcText(R.string.bambu_nfc_cause_unknown)
+        val cause = if (kind != null) causeText(context, kind) else context.nfcText(R.string.bambu_nfc_cause_unknown)
         return context.nfcText(R.string.bambu_nfc_io_retry_exhausted_format, cause)
     }
 }

@@ -1,6 +1,10 @@
 package com.m0h31h31.bamburfidreader.utils
 
+import com.m0h31h31.bamburfidreader.logging.logDebug
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -72,12 +76,13 @@ object NetworkUtils {
     /**
      * 读取输入流内容
      */
-    private fun readInputStream(inputStream: InputStream): ByteArray {
+    internal fun readInputStream(inputStream: InputStream, limit: Int = 8 * 1024 * 1024): ByteArray {
         val buffer = ByteArray(4096)
         val outputStream = ByteArrayOutputStream()
         var bytesRead: Int
 
         while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+            if (outputStream.size() + bytesRead > limit) throw IOException("Response too large")
             outputStream.write(buffer, 0, bytesRead)
         }
 
@@ -98,49 +103,73 @@ object NetworkUtils {
      */
     fun calculateFileHash(filePath: String): String? {
         return try {
-            val fileBytes = java.io.File(filePath).readBytes()
-            calculateHash(fileBytes)
+            val digest = MessageDigest.getInstance("SHA-256")
+            java.io.File(filePath).inputStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
         } catch (e: Exception) {
             com.m0h31h31.bamburfidreader.logging.logDebug("Failed to calculate file hash: ${e.message}")
             null
         }
     }
 
-    suspend fun getJson(
-        urlString: String,
-        headers: Map<String, String> = emptyMap()
-    ): JSONObject? {
-        return withContext(Dispatchers.IO) {
-            com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils GET $urlString")
-            val url = URL(urlString)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/json")
-                headers.forEach { (key, value) ->
-                    if (value.isNotBlank()) setRequestProperty(key, value)
-                }
-            }
+    // Configuration can change at runtime. Include URL parsing and setup in the
+    // failure boundary, and never log JSON bodies containing device IDs or raw tag data.
+    private suspend fun <T> request(
+        url: String,
+        headers: Map<String, String>,
+        payload: JSONObject? = null,
+        download: Boolean = false,
+        handle: suspend (HttpURLConnection, Int) -> T?
+    ): T? = withContext(Dispatchers.IO) {
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
             try {
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    val errBody = connection.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                    com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils GET $urlString → $code  body=$errBody")
-                    return@withContext null
+                connection.connectTimeout = TIMEOUT_MS
+                connection.readTimeout = if (download) 120_000 else TIMEOUT_MS
+                connection.requestMethod = if (payload == null) "GET" else "POST"
+                if (!download) connection.setRequestProperty("Accept", "application/json")
+                headers.forEach { (key, value) -> if (value.isNotBlank()) connection.setRequestProperty(key, value) }
+                if (payload != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.outputStream.use { it.write(payload.toString().toByteArray()) }
                 }
-                val body = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils GET $urlString → $code OK")
-                JSONObject(body)
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils GET $urlString exception: ${e.message}")
-                null
+                val code = connection.responseCode
+                if (code !in 200..299) logDebug("HTTP ${connection.requestMethod} ${connection.url.host} → $code")
+                handle(connection, code)
             } finally {
                 connection.disconnect()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logDebug("HTTP request failed: ${e.javaClass.simpleName}")
+            null
         }
     }
+
+    private suspend fun <T> requestJson(
+        url: String,
+        headers: Map<String, String>,
+        payload: JSONObject?,
+        parse: (String) -> T
+    ): T? = request(url, headers, payload) { connection, code ->
+        if (code in 200..299) {
+            parse(connection.inputStream.use { readInputStream(it) }.toString(Charsets.UTF_8))
+        } else null
+    }
+
+    suspend fun getJson(
+        urlString: String,
+        headers: Map<String, String> = emptyMap()
+    ): JSONObject? = requestJson(urlString, headers, null, ::JSONObject)
 
     /**
      * GET，返回 JSONObject。网络或解析失败返回 null。
@@ -166,180 +195,51 @@ object NetworkUtils {
         destFile: java.io.File,
         headers: Map<String, String> = emptyMap(),
         onProgress: ((Int) -> Unit)? = null
-    ): Pair<Int, ByteArray?>? {
-        return withContext(Dispatchers.IO) {
-            com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(download) $urlString")
-            val url = URL(urlString)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = 120000
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                headers.forEach { (k, v) -> if (v.isNotBlank()) setRequestProperty(k, v) }
-            }
-            try {
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    val errBody = connection.errorStream?.use { it.readBytes() } ?: ByteArray(0)
-                    com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(download) → $code")
-                    return@withContext Pair(code, errBody)
-                }
-                val total = connection.contentLengthLong
-                var downloaded = 0L
-                var firstChunk = true
-                val buf = ByteArray(8192)
-                destFile.outputStream().use { out ->
-                    connection.inputStream.use { inp ->
-                        var read: Int
-                        while (inp.read(buf).also { read = it } != -1) {
-                            out.write(buf, 0, read)
-                            downloaded += read
-                            if (total > 0) {
-                                onProgress?.invoke((downloaded * 100 / total).toInt().coerceIn(1, 99))
-                            } else if (firstChunk) {
-                                // 大小未知：推 1 表示"已开始下载"，切换出连接中状态
-                                onProgress?.invoke(1)
-                                firstChunk = false
-                            }
-                        }
+    ): Pair<Int, ByteArray?>? = request(urlString, headers, payload, download = true) { connection, code ->
+        if (code !in 200..299) {
+            return@request code to connection.errorStream?.use { readInputStream(it, 64 * 1024) }
+        }
+        val total = connection.contentLengthLong
+        var downloaded = 0L
+        var lastProgress = 0
+        val buffer = ByteArray(64 * 1024)
+        destFile.outputStream().use { out ->
+            connection.inputStream.use { input ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    out.write(buffer, 0, read)
+                    downloaded += read
+                    val progress = if (total > 0) (downloaded * 100 / total).toInt().coerceIn(1, 99) else 1
+                    if (progress != lastProgress) {
+                        onProgress?.invoke(progress)
+                        lastProgress = progress
                     }
                 }
-                onProgress?.invoke(100)
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(download) → $code size=${downloaded}B")
-                Pair(code, null)
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(download) exception: ${e.message}")
-                null
-            } finally {
-                connection.disconnect()
             }
         }
+        if (downloaded == 0L || (total >= 0 && downloaded != total)) throw IOException("Incomplete download")
+        onProgress?.invoke(100)
+        logDebug("NetworkUtils POST(download) → $code size=${downloaded}B")
+        code to null
     }
 
-    /**
-     * POST JSON，返回服务端响应的 JSONArray。网络或解析失败返回 null。
-     */
     suspend fun postJsonGetResponseArray(
         urlString: String,
         payload: JSONObject,
         headers: Map<String, String> = emptyMap()
-    ): org.json.JSONArray? {
-        return withContext(Dispatchers.IO) {
-            com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(array) $urlString")
-            val url = URL(urlString)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-                headers.forEach { (k, v) -> if (v.isNotBlank()) setRequestProperty(k, v) }
-            }
-            try {
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = connection.responseCode
-                if (code !in 200..299) return@withContext null
-                val body = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                org.json.JSONArray(body)
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(array) exception: ${e.message}")
-                null
-            } finally {
-                connection.disconnect()
-            }
-        }
-    }
+    ): org.json.JSONArray? = requestJson(urlString, headers, payload) { org.json.JSONArray(it) }
 
-    /**
-     * POST JSON，返回服务端响应的 JSONObject。网络或解析失败返回 null。
-     */
     suspend fun postJsonGetResponse(
         urlString: String,
         payload: JSONObject,
         headers: Map<String, String> = emptyMap()
-    ): JSONObject? {
-        return withContext(Dispatchers.IO) {
-            com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(json) $urlString")
-            val url = URL(urlString)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-                headers.forEach { (key, value) ->
-                    if (value.isNotBlank()) setRequestProperty(key, value)
-                }
-            }
-            try {
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    val errBody = connection.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                    com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(json) $urlString → $code body=$errBody")
-                    return@withContext null
-                }
-                val body = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(json) $urlString → $code OK")
-                JSONObject(body)
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST(json) $urlString exception: ${e.message}")
-                null
-            } finally {
-                connection.disconnect()
-            }
-        }
-    }
+    ): JSONObject? = requestJson(urlString, headers, payload, ::JSONObject)
 
     suspend fun postJson(
         urlString: String,
         payload: JSONObject,
         headers: Map<String, String> = emptyMap()
-    ): Boolean {
-        return withContext(Dispatchers.IO) {
-            com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST $urlString payload=${payload}")
-            val url = URL(urlString)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.apply {
-                connectTimeout = TIMEOUT_MS
-                readTimeout = TIMEOUT_MS
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-                headers.forEach { (key, value) ->
-                    if (value.isNotBlank()) {
-                        setRequestProperty(key, value)
-                    }
-                }
-            }
-
-            return@withContext try {
-                connection.outputStream.use { output ->
-                    output.write(payload.toString().toByteArray(Charsets.UTF_8))
-                }
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    val errBody = connection.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-                    com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST $urlString → $code  body=$errBody")
-                    false
-                } else {
-                    com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST $urlString → $code OK")
-                    true
-                }
-            } catch (e: Exception) {
-                com.m0h31h31.bamburfidreader.logging.logDebug("NetworkUtils POST $urlString exception: ${e.message}")
-                false
-            } finally {
-                connection.disconnect()
-            }
-        }
-    }
+    ): Boolean = request(urlString, headers, payload) { _, code -> code in 200..299 } ?: false
 }

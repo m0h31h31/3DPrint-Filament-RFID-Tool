@@ -2,6 +2,7 @@ package com.m0h31h31.bamburfidreader.ui.screens
 
 import com.m0h31h31.bamburfidreader.ui.components.AppDialog
 import com.m0h31h31.bamburfidreader.ui.components.AppAlertDialog
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,10 +28,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,14 +56,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.model.SnapmakerShareTagItem
 import com.m0h31h31.bamburfidreader.ui.components.AppCircularProgressIndicator
@@ -85,16 +93,18 @@ private val SNAPMAKER_SUB_TYPE_NAMES = mapOf(
     4 to "Silk", 5 to "Support", 6 to "HF", 7 to "95A", 8 to "95A HF"
 )
 
-private fun snapMainTypeName(code: Int): String =
-    SNAPMAKER_MAIN_TYPE_NAMES[code] ?: "Unknown($code)"
+internal fun Context.snapmakerMainTypeName(code: Int): String =
+    if (code == 0) getString(R.string.snapmaker_type_reserved)
+    else SNAPMAKER_MAIN_TYPE_NAMES[code] ?: getString(R.string.snapmaker_type_unknown, code)
 
-private fun snapSubTypeName(code: Int): String =
-    SNAPMAKER_SUB_TYPE_NAMES[code] ?: "Unknown($code)"
+internal fun Context.snapmakerSubTypeName(code: Int): String =
+    if (code == 0) getString(R.string.snapmaker_type_reserved)
+    else SNAPMAKER_SUB_TYPE_NAMES[code] ?: getString(R.string.snapmaker_type_unknown, code)
 
-private fun snapFullTypeName(mainType: Int, subType: Int): String {
-    val main = snapMainTypeName(mainType)
-    val sub = snapSubTypeName(subType)
-    return if (sub == "Reserved" || sub.startsWith("Unknown")) main else "$main $sub"
+private fun Context.snapFullTypeName(mainType: Int, subType: Int): String {
+    val main = snapmakerMainTypeName(mainType)
+    return if (subType == 0 || subType !in SNAPMAKER_SUB_TYPE_NAMES) main
+    else "$main ${snapmakerSubTypeName(subType)}"
 }
 
 private data class SnapColorGroup(
@@ -107,9 +117,14 @@ private data class SnapTypeCategory(
     val colorGroups: List<SnapColorGroup>
 )
 
-private fun buildSnapTypeCategoryGroups(items: List<SnapmakerShareTagItem>, unknownLabel: String): List<SnapTypeCategory> =
+private class SnapSearchResult(
+    val rows: List<SnapmakerShareTagItem>,
+    val categories: List<SnapTypeCategory> = emptyList()
+)
+
+private fun Context.buildSnapTypeCategoryGroups(items: List<SnapmakerShareTagItem>): List<SnapTypeCategory> =
     items
-        .groupBy { snapFullTypeName(it.mainType, it.subType).ifBlank { unknownLabel } }
+        .groupBy { snapFullTypeName(it.mainType, it.subType) }
         .entries
         .sortedBy { it.key }
         .map { (typeKey, typeItems) ->
@@ -146,7 +161,6 @@ fun SnapmakerTagScreen(
     var selectedUid by remember { mutableStateOf<String?>(null) }
     var hintMessage by remember { mutableStateOf("") }
     var pendingDeleteItem by remember { mutableStateOf<SnapmakerShareTagItem?>(null) }
-    var isRefreshing by remember { mutableStateOf(false) }
 
     var expandedCategoryKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
     var noticesExpanded by rememberSaveable {
@@ -155,32 +169,45 @@ fun SnapmakerTagScreen(
         mutableStateOf(saved)
     }
 
-    LaunchedEffect(loading) {
-        if (!loading && isRefreshing) isRefreshing = false
-    }
-
-    val filteredItems = remember(items, query) {
-        val q = query.trim().lowercase()
-        val filtered = if (q.isBlank()) items
-        else items.filter { item ->
-            item.uid.lowercase().contains(q) ||
-            item.vendor.lowercase().contains(q) ||
-            item.manufacturer.lowercase().contains(q) ||
-            snapMainTypeName(item.mainType).lowercase().contains(q) ||
-            snapSubTypeName(item.subType).lowercase().contains(q) ||
-            snapFullTypeName(item.mainType, item.subType).lowercase().contains(q) ||
-            item.mfDate.contains(q)
+    val locales = LocalConfiguration.current.locales
+    val queryText = query.trim()
+    var result by remember(items, locales, tagViewMode) { mutableStateOf<SnapSearchResult?>(null) }
+    LaunchedEffect(items, queryText, locales, tagViewMode) {
+        if (queryText.isNotEmpty()) delay(120)
+        result = withContext(Dispatchers.Default) {
+            val mainNames = HashMap<Int, String>()
+            val subNames = HashMap<Int, String>()
+            fun main(item: SnapmakerShareTagItem) =
+                mainNames.getOrPut(item.mainType) { context.snapmakerMainTypeName(item.mainType) }
+            fun sub(item: SnapmakerShareTagItem) =
+                subNames.getOrPut(item.subType) { context.snapmakerSubTypeName(item.subType) }
+            val filtered = if (queryText.isEmpty()) items else items.filter { item ->
+                ensureActive()
+                item.uid.contains(queryText, ignoreCase = true) ||
+                    item.vendor.contains(queryText, ignoreCase = true) ||
+                    item.manufacturer.contains(queryText, ignoreCase = true) ||
+                    main(item).contains(queryText, ignoreCase = true) ||
+                    sub(item).contains(queryText, ignoreCase = true) ||
+                    context.snapFullTypeName(item.mainType, item.subType).contains(queryText, ignoreCase = true) ||
+                    item.mfDate.contains(queryText, ignoreCase = true)
+            }
+            ensureActive()
+            if (tagViewMode == "category") {
+                SnapSearchResult(filtered, context.buildSnapTypeCategoryGroups(filtered))
+            } else {
+                SnapSearchResult(filtered.sortedWith(
+                    compareBy<SnapmakerShareTagItem> { main(it) }.thenBy { sub(it) }.thenByDescending { it.mfDate }
+                ))
+            }
         }
-        filtered.sortedWith(
-            compareBy<SnapmakerShareTagItem> { snapMainTypeName(it.mainType).ifBlank { "\uFFFF" } }
-                .thenBy { snapSubTypeName(it.subType).ifBlank { "\uFFFF" } }
-                .thenByDescending { it.mfDate.ifBlank { "" } }
-        )
     }
 
-    val unknownLabel = stringResource(R.string.label_unknown)
-    val categories = remember(filteredItems) { buildSnapTypeCategoryGroups(filteredItems, unknownLabel) }
-    val selectedItem = items.firstOrNull { it.uid == selectedUid }
+    val selectTagFirstText = stringResource(R.string.snapmaker_select_tag_first)
+    val categories = result?.categories.orEmpty()
+    val filteredItems = result?.rows.orEmpty()
+    val selectedItem = remember(items, selectedUid) {
+        selectedUid?.let { uid -> items.firstOrNull { it.uid == uid } }
+    }
 
     Surface(modifier = modifier.fillMaxSize().neuBackground(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -209,12 +236,9 @@ fun SnapmakerTagScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)
             ) {
                 PullToRefreshBox(
-                    isRefreshing = isRefreshing,
+                    isRefreshing = loading,
                     onRefresh = {
-                        if (!isRefreshing && !loading) {
-                            isRefreshing = true
-                            onRefresh()
-                        }
+                        if (!loading) onRefresh()
                     },
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -243,7 +267,7 @@ fun SnapmakerTagScreen(
                                 }
                             }
                         }
-                        if (loading) {
+                        if (loading || result == null) {
                             Row(
                                 modifier = Modifier.align(Alignment.Center).padding(8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -264,7 +288,9 @@ fun SnapmakerTagScreen(
             ) {
                 Column {
                     Row(
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.fillMaxWidth().clickable(
+                            onClickLabel = stringResource(if (noticesExpanded) R.string.cost_collapse else R.string.cost_expand)
+                        ) {
                             val v = !noticesExpanded
                             noticesExpanded = v
                             context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
@@ -299,7 +325,7 @@ fun SnapmakerTagScreen(
 
             if (selectedItem != null) {
                 Text(
-                    text = stringResource(R.string.snapmaker_selected_format, snapFullTypeName(selectedItem.mainType, selectedItem.subType), selectedItem.uid),
+                    text = stringResource(R.string.snapmaker_selected_format, context.snapFullTypeName(selectedItem.mainType, selectedItem.subType), selectedItem.uid),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -320,7 +346,7 @@ fun SnapmakerTagScreen(
                         } else {
                             val item = selectedItem
                             if (item != null) onStartWrite(item)
-                            else hintMessage = context.getString(R.string.snapmaker_select_tag_first)
+                            else hintMessage = selectTagFirstText
                         }
                     },
                     enabled = writeInProgress || selectedItem != null,
@@ -329,22 +355,19 @@ fun SnapmakerTagScreen(
             }
 
             if (writeStatusMessage.isNotBlank()) {
+                val inProgress = writeInProgress && (
+                    writeStatusMessage == stringResource(R.string.snapmaker_write_place_blank_card) ||
+                    writeStatusMessage == stringResource(R.string.snapmaker_write_in_progress_status) ||
+                    writeStatusMessage == stringResource(R.string.snapmaker_write_detected_resetting) ||
+                    writeStatusMessage == stringResource(R.string.snapmaker_write_reset_done) ||
+                    matchesSectorProgress(writeStatusMessage, R.string.snapmaker_write_resetting_format) ||
+                    matchesSectorProgress(writeStatusMessage, R.string.snapmaker_write_sector_format)
+                )
                 val statusColor = when {
-                    writeStatusMessage.contains("成功", ignoreCase = true) ||
-                        writeStatusMessage.contains("success", ignoreCase = true) -> MaterialTheme.colorScheme.primary
-                    writeStatusMessage.contains("失败", ignoreCase = true) ||
-                        writeStatusMessage.contains("error", ignoreCase = true) ||
-                        writeStatusMessage.contains("failed", ignoreCase = true) -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    inProgress -> MaterialTheme.colorScheme.onSurfaceVariant
+                    writeStatusMessage == stringResource(R.string.snapmaker_write_success) -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.error
                 }
-                val inProgress = writeStatusMessage.contains("正在") ||
-                    writeStatusMessage.contains("请将") ||
-                    writeStatusMessage.contains("in progress", ignoreCase = true) ||
-                    writeStatusMessage.contains("please wait", ignoreCase = true) ||
-                    writeStatusMessage.contains("ready:", ignoreCase = true) ||
-                    writeStatusMessage.contains("keep the", ignoreCase = true) ||
-                    writeStatusMessage.contains("resetting", ignoreCase = true) ||
-                    writeStatusMessage.contains("writing sector", ignoreCase = true)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -436,7 +459,7 @@ private fun SnapTagListItem(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            snapFullTypeName(item.mainType, item.subType),
+                            LocalContext.current.snapFullTypeName(item.mainType, item.subType),
                             style = MaterialTheme.typography.bodyMedium,
                             color = titleColor
                         )
@@ -472,6 +495,7 @@ private fun SnapColorSwatchTile(
     val swatchShape = RoundedCornerShape(10.dp)
     // rgb1==0 means black (#000000), not "no color" — always use the actual RGB value
     val bgColor = Color(0xFF000000 or group.rgb1.toLong())
+    val colorDescription = stringResource(R.string.inventory_color_code_format, "#%06X".format(group.rgb1))
 
     Box(
         modifier = Modifier
@@ -480,6 +504,7 @@ private fun SnapColorSwatchTile(
             .clip(swatchShape)
             .background(bgColor)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), swatchShape)
+            .semantics { contentDescription = colorDescription }
             .clickable { onTap() }
     ) {
         if (group.items.size > 1) {
@@ -543,48 +568,41 @@ private fun SnapUidSelectionDialog(
                     )
                 }
 
-                val sortedItems = remember(group.items) {
-                    group.items.sortedByDescending { it.mfDate.ifBlank { "" } }
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState())
+                val sortedItems = group.items
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(84.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        sortedItems.forEach { item ->
-                            val isSelected = item.uid == selectedUid
-                            val chipBg = if (isSelected) MaterialTheme.colorScheme.primary
-                                         else MaterialTheme.colorScheme.surfaceVariant
-                            val chipText = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                           else MaterialTheme.colorScheme.onSurfaceVariant
-                            Box(
-                                modifier = Modifier
-                                    .background(chipBg, RoundedCornerShape(6.dp))
-                                    .clickable { onSelect(item); onDismiss() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    gridItems(sortedItems, key = { it.uid }) { item ->
+                        val isSelected = item.uid == selectedUid
+                        val chipBg = if (isSelected) MaterialTheme.colorScheme.primary
+                                     else MaterialTheme.colorScheme.surfaceVariant
+                        val chipText = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                       else MaterialTheme.colorScheme.onSurfaceVariant
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .background(chipBg, RoundedCornerShape(6.dp))
+                                .clickable { onSelect(item); onDismiss() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = item.uid,
+                                    fontSize = 11.sp,
+                                    color = chipText,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    lineHeight = 13.sp
+                                )
+                                if (item.mfDate.isNotBlank()) {
                                     Text(
-                                        text = item.uid,
-                                        fontSize = 11.sp,
-                                        color = chipText,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        lineHeight = 13.sp
+                                        text = item.mfDate,
+                                        fontSize = 9.sp,
+                                        color = chipText.copy(alpha = 0.75f),
+                                        lineHeight = 11.sp
                                     )
-                                    if (item.mfDate.isNotBlank()) {
-                                        Text(
-                                            text = item.mfDate,
-                                            fontSize = 9.sp,
-                                            color = chipText.copy(alpha = 0.75f),
-                                            lineHeight = 11.sp
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -610,7 +628,7 @@ private fun SnapCategoryView(
     onExpandedCategoryKeysChange: (List<String>) -> Unit,
     onSelect: (SnapmakerShareTagItem) -> Unit
 ) {
-    var openDialog by remember { mutableStateOf<Pair<String, SnapColorGroup>?>(null) }
+    var openDialog by remember(categories) { mutableStateOf<Pair<String, SnapColorGroup>?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -621,7 +639,9 @@ private fun SnapCategoryView(
 
             Column {
                 NeuPanel(
-                    modifier = Modifier.fillMaxWidth().clickable {
+                    modifier = Modifier.fillMaxWidth().clickable(
+                        onClickLabel = stringResource(if (catExpanded) R.string.cost_collapse else R.string.cost_expand)
+                    ) {
                         val updated = if (catExpanded) expandedCategoryKeys - category.typeKey
                                       else expandedCategoryKeys + category.typeKey
                         onExpandedCategoryKeysChange(updated)

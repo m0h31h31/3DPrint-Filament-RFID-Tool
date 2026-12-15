@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,15 +68,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Bitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import com.m0h31h31.bamburfidreader.model.CModifyRecoveryInfo
 import com.m0h31h31.bamburfidreader.model.ShareTagItem
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.localizeColorType
 import com.m0h31h31.bamburfidreader.ui.components.AppCircularProgressIndicator
 import com.m0h31h31.bamburfidreader.ui.components.AppIcons
 import com.m0h31h31.bamburfidreader.ui.components.AppSearchBar
@@ -88,6 +94,16 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private val tagItemShape = RoundedCornerShape(24.dp)
+
+// A failed operation stays pending for a retry. Only actual progress should show a spinner.
+@Composable
+internal fun matchesSectorProgress(message: String, @StringRes formatId: Int): Boolean {
+    val format = stringResource(formatId)
+    val pattern = remember(format) {
+        Regex(format.split("%1\$d", "%2\$d").joinToString("\\p{Nd}+") { Regex.escape(it) })
+    }
+    return pattern.matches(message)
+}
 
 private fun rgbDistance(r1: Int, g1: Int, b1: Int, r2: Int, g2: Int, b2: Int): Double {
     val dr = (r1 - r2).toDouble()
@@ -136,19 +152,19 @@ private fun tokenizeSearchQuery(input: String): List<String> {
     return tokens.map { it.lowercase() }.filter { it.isNotBlank() }
 }
 
-private fun matchesQuery(item: ShareTagItem, tokens: List<String>): Boolean {
-    if (tokens.isEmpty()) return true
-    val fields = listOf(
-        item.materialId.lowercase(),
-        item.materialType.lowercase(),
-        item.materialDetailedType.lowercase(),
-        item.colorName.lowercase(),
-        item.colorUid.lowercase(),
-        item.filaColorCode.lowercase(),
-        item.sourceUid.lowercase()
-    )
-    return tokens.all { token -> fields.any { it.contains(token) } }
-}
+private fun Context.matchesQuery(item: ShareTagItem, tokens: List<String>): Boolean =
+    tokens.all { token ->
+        item.materialId.contains(token, ignoreCase = true) ||
+            item.materialType.contains(token, ignoreCase = true) ||
+            item.materialDetailedType.contains(token, ignoreCase = true) ||
+            item.colorName.contains(token, ignoreCase = true) ||
+            item.colorNameEn.contains(token, ignoreCase = true) ||
+            item.colorUid.contains(token, ignoreCase = true) ||
+            item.filaColorCode.contains(token, ignoreCase = true) ||
+            item.sourceUid.contains(token, ignoreCase = true) ||
+            item.resolvedColorName().contains(token, ignoreCase = true) ||
+            localizeColorType(item.colorType, this).contains(token, ignoreCase = true)
+    }
 
 private data class ColorGroup(
     val colorUid: String,
@@ -161,6 +177,57 @@ private data class ColorGroup(
 )
 
 private data class CategoryGroup(val materialType: String, val colorGroups: List<ColorGroup>)
+
+private class TagSearchResult(
+    val rows: List<ShareTagItem>,
+    val categories: List<CategoryGroup> = emptyList()
+)
+
+// Keep the whole operation off the UI thread. Only build the currently visible
+// representation, and cancel obsolete searches when input or the catalog changes.
+private suspend fun Context.searchTags(
+    items: List<ShareTagItem>,
+    hideCopied: Boolean,
+    copyThreshold: Int,
+    query: String,
+    colorHex: String?,
+    categoryMode: Boolean,
+    unknownLabel: String
+): TagSearchResult = withContext(Dispatchers.Default) {
+    val tokens = tokenizeSearchQuery(query)
+    val filtered = if (!hideCopied && tokens.isEmpty()) items else items.filter { item ->
+        ensureActive()
+        (!hideCopied || item.copyCount < copyThreshold) && matchesQuery(item, tokens)
+    }
+    ensureActive()
+    val rows = if (colorHex != null && colorHex.length == 6) {
+        val red = colorHex.substring(0, 2).toIntOrNull(16) ?: 0
+        val green = colorHex.substring(2, 4).toIntOrNull(16) ?: 0
+        val blue = colorHex.substring(4, 6).toIntOrNull(16) ?: 0
+        filtered.mapNotNull { item ->
+            ensureActive()
+            val raw = item.colorValues.firstOrNull()?.takeIf { it.isNotBlank() } ?: item.colorUid
+            val color = parseColorValue(raw) ?: return@mapNotNull null
+            val distance = rgbDistance(
+                red, green, blue, (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
+            )
+            if (distance <= 100.0) item to distance else null
+        }.sortedBy { it.second }.map { it.first }
+    } else {
+        val byMaterial = compareBy<ShareTagItem> { it.materialType.ifBlank { "\uFFFF" } }
+            .thenBy { it.materialDetailedType.ifBlank { "\uFFFF" } }
+            .thenByDescending { it.productionDate.ifBlank { "" } }
+        if (categoryMode) filtered.sortedWith(byMaterial) else {
+            val counts = filtered.groupingBy { it.materialType.ifBlank { "\uFFFF" } }.eachCount()
+            filtered.sortedWith(
+                compareByDescending<ShareTagItem> { counts[it.materialType.ifBlank { "\uFFFF" }] ?: 0 }
+                    .then(byMaterial)
+            )
+        }
+    }
+    ensureActive()
+    if (categoryMode) TagSearchResult(rows, buildCategoryGroups(rows, unknownLabel)) else TagSearchResult(rows)
+}
 
 private fun buildCategoryGroups(items: List<ShareTagItem>, unknownLabel: String): List<CategoryGroup> {
     return items
@@ -368,7 +435,7 @@ private fun ColorSwatchTile(
 private fun UidSelectionDialog(
     materialType: String,
     group: ColorGroup,
-    selectedRelativePath: String?,
+    selectedUid: String?,
     unknownText: String,
     unknownColorText: String,
     unknownColorIdText: String,
@@ -420,69 +487,64 @@ private fun UidSelectionDialog(
                     }
                 }
 
-                // UID chips in FlowRow
+                // Large groups can contain thousands of UIDs. Compose only the visible rows.
                 val sortedItems = remember(group.items) {
                     group.items.sortedByDescending { it.productionDate.ifBlank { "" } }
                 }
                 var pendingAnomalyItem by remember { mutableStateOf<ShareTagItem?>(null) }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState())
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(84.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        sortedItems.forEach { item ->
-                            val selected = item.relativePath == selectedRelativePath
-                            val isItemAnomalous = item.sourceUid.uppercase() in anomalyUids
-                            val chipBg = when {
-                                selected -> MaterialTheme.colorScheme.primary
-                                isItemAnomalous -> Color(0xFFD32F2F).copy(alpha = 0.15f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            }
-                            val chipText = when {
-                                selected -> MaterialTheme.colorScheme.onPrimary
-                                isItemAnomalous -> Color(0xFFD32F2F)
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            val chipBorder = if (isItemAnomalous && !selected)
-                                2.dp else 0.dp
-                            val chipBorderColor = if (isItemAnomalous && !selected)
-                                Color(0xFFD32F2F) else Color.Transparent
-                            Box(
-                                modifier = Modifier
-                                    .background(chipBg, RoundedCornerShape(6.dp))
-                                    .border(chipBorder, chipBorderColor, RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        if (isItemAnomalous) {
-                                            pendingAnomalyItem = item
-                                        } else {
-                                            onSelect(item)
-                                            onDismiss()
-                                        }
+                    gridItems(sortedItems, key = { it.sourceUid }) { item ->
+                        val selected = item.sourceUid == selectedUid
+                        val isItemAnomalous = item.sourceUid.uppercase() in anomalyUids
+                        val chipBg = when {
+                            selected -> MaterialTheme.colorScheme.primary
+                            isItemAnomalous -> Color(0xFFD32F2F).copy(alpha = 0.15f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                        val chipText = when {
+                            selected -> MaterialTheme.colorScheme.onPrimary
+                            isItemAnomalous -> Color(0xFFD32F2F)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val chipBorder = if (isItemAnomalous && !selected)
+                            2.dp else 0.dp
+                        val chipBorderColor = if (isItemAnomalous && !selected)
+                            Color(0xFFD32F2F) else Color.Transparent
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .background(chipBg, RoundedCornerShape(6.dp))
+                                .border(chipBorder, chipBorderColor, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    if (isItemAnomalous) {
+                                        pendingAnomalyItem = item
+                                    } else {
+                                        onSelect(item)
+                                        onDismiss()
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = item.sourceUid,
+                                    fontSize = 11.sp,
+                                    color = chipText,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    lineHeight = 13.sp
+                                )
+                                if (item.productionDate.isNotBlank()) {
                                     Text(
-                                        text = item.sourceUid,
-                                        fontSize = 11.sp,
-                                        color = chipText,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        lineHeight = 13.sp
+                                        text = item.productionDate,
+                                        fontSize = 9.sp,
+                                        color = chipText.copy(alpha = 0.75f),
+                                        lineHeight = 11.sp
                                     )
-                                    if (item.productionDate.isNotBlank()) {
-                                        Text(
-                                            text = item.productionDate,
-                                            fontSize = 9.sp,
-                                            color = chipText.copy(alpha = 0.75f),
-                                            lineHeight = 11.sp
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -526,7 +588,7 @@ private fun UidSelectionDialog(
 @Composable
 private fun CategoryView(
     categories: List<CategoryGroup>,
-    selectedRelativePath: String?,
+    selectedUid: String?,
     expandedCategoryKeys: List<String>,
     onExpandedCategoryKeysChange: (List<String>) -> Unit,
     categoryOrder: List<String>,
@@ -537,17 +599,23 @@ private fun CategoryView(
     unknownColorIdText: String,
     anomalyUids: Map<String, Int> = emptyMap()
 ) {
-    // 外层大类列表按总数排序(categories 已按类下标签数降序)
-    val orderedCategories = categories
+    val orderedCategories = remember(categories, categoryOrder) {
+        if (categoryOrder.isEmpty()) categories else {
+            val rank = categoryOrder.withIndex().associate { it.value to it.index }
+            categories.sortedBy { rank[it.materialType] ?: Int.MAX_VALUE }
+        }
+    }
 
     // Which color group's dialog is open: pair of (materialType, ColorGroup)
-    var openDialog by remember { mutableStateOf<Pair<String, ColorGroup>?>(null) }
+    var openDialog by remember(categories) { mutableStateOf<Pair<String, ColorGroup>?>(null) }
 
     val lazyListState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val newOrder = orderedCategories.map { it.materialType }.toMutableList()
-        newOrder.add(to.index, newOrder.removeAt(from.index))
-        onCategoryOrderChange(newOrder)
+        if (from.index in newOrder.indices && to.index in newOrder.indices) {
+            newOrder.add(to.index, newOrder.removeAt(from.index))
+            onCategoryOrderChange(newOrder + categoryOrder.filterNot { it in newOrder })
+        }
     }
 
     LazyColumn(
@@ -561,7 +629,9 @@ private fun CategoryView(
 
                 Column {
                     NeuPanel(
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.fillMaxWidth().clickable(
+                            onClickLabel = stringResource(if (catExpanded) R.string.cost_collapse else R.string.cost_expand)
+                        ) {
                             val updated = if (catExpanded) expandedCategoryKeys - category.materialType
                             else expandedCategoryKeys + category.materialType
                             onExpandedCategoryKeysChange(updated)
@@ -635,7 +705,7 @@ private fun CategoryView(
         UidSelectionDialog(
             materialType = dialogData.first,
             group = dialogData.second,
-            selectedRelativePath = selectedRelativePath,
+            selectedUid = selectedUid,
             unknownText = unknownText,
             unknownColorText = unknownColorText,
             unknownColorIdText = unknownColorIdText,
@@ -653,6 +723,7 @@ private fun CModifyRecoveryDialog(
 ) {
     val context = LocalContext.current
     val ffKey = "FFFFFFFFFFFF"
+    val keyListLabel = stringResource(R.string.tag_cuid_key_list_label)
 
     val strOriginalUidHeader = stringResource(R.string.tag_cuid_keys_original_uid_header, info.originalUid)
     val strTargetUidHeader = stringResource(R.string.tag_cuid_keys_target_uid_header, info.targetUid)
@@ -727,7 +798,7 @@ private fun CModifyRecoveryDialog(
                 // 密钥区（固定高度可滚动）
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = stringResource(R.string.tag_cuid_key_list_label),
+                        text = keyListLabel,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -771,7 +842,7 @@ private fun CModifyRecoveryDialog(
                         icon = AppIcons.ContentCopy,
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("cuid_keys", copyText))
+                            cm.setPrimaryClip(ClipData.newPlainText(keyListLabel, copyText))
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -819,29 +890,12 @@ fun TagScreen(
     val uiStyle = LocalAppUiStyle.current
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var selectedFileName by remember { mutableStateOf<String?>(null) }
+    var selectedUid by remember { mutableStateOf<String?>(null) }
     var hintMessage by remember { mutableStateOf("") }
     var pendingDeleteItem by remember { mutableStateOf<ShareTagItem?>(null) }
     var pendingAnomalyWriteItem by remember { mutableStateOf<ShareTagItem?>(null) }
-    var isRefreshing by remember { mutableStateOf(false) }
     var colorFilterHex by remember { mutableStateOf<String?>(null) }
-    var cameraBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var showCameraColorPicker by remember { mutableStateOf(false) }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
-            cameraBitmap = bitmap
-            showCameraColorPicker = true
-        }
-    }
-
-    LaunchedEffect(loading) {
-        if (!loading && isRefreshing) {
-            isRefreshing = false
-        }
-    }
+    val pickCameraColor = rememberCameraColorPicker { colorFilterHex = it }
 
     var expandedCategoryKeys by rememberSaveable { mutableStateOf(listOf<String>()) }
     var noticesExpanded by rememberSaveable {
@@ -860,75 +914,39 @@ fun TagScreen(
     val unknownColorIdText = stringResource(R.string.tag_unknown_color_id)
     val selectOneFirstText = stringResource(R.string.tag_select_one_first)
 
+    var preselectionApplied by remember(preselectedFileName) { mutableStateOf(false) }
     LaunchedEffect(preselectedFileName, items) {
         val target = preselectedFileName
-        if (!target.isNullOrBlank()) {
-            val matched = items.firstOrNull { it.fileName == target }
-            if (matched != null) selectedFileName = matched.relativePath
+        if (!preselectionApplied && !target.isNullOrBlank()) {
+            items.firstOrNull { it.fileName == target }?.let { matched ->
+                selectedUid = matched.sourceUid
+                preselectionApplied = true
+            }
         }
     }
 
-    // 选中标签变化时通知外部查询复制人数
-    LaunchedEffect(selectedFileName) {
-        val uid = items.firstOrNull { it.relativePath == selectedFileName }?.sourceUid
-        if (!uid.isNullOrBlank()) onTagSelected(uid)
+    val selectedItem = remember(items, selectedUid) {
+        selectedUid?.let { uid -> items.firstOrNull { it.sourceUid == uid } }
+    }
+    LaunchedEffect(selectedItem?.sourceUid) {
+        selectedItem?.sourceUid?.takeIf { it.isNotBlank() }?.let(onTagSelected)
     }
 
+    val locales = LocalConfiguration.current.locales
+    val queryText = query.trim()
+    val colorHex = colorFilterHex
     val copyThreshold = if (dualTagMode) 2 else 1
-    val visibleItems = remember(items, hideCopiedTags, dualTagMode) {
-        if (hideCopiedTags) items.filter { it.copyCount < copyThreshold } else items
+    var result by remember(items, hideCopiedTags, copyThreshold, locales, tagViewMode) {
+        mutableStateOf<TagSearchResult?>(null)
     }
-
-    val filteredItems = remember(visibleItems, query, colorFilterHex) {
-        val tokens = tokenizeSearchQuery(query)
-        var filtered = if (tokens.isEmpty()) visibleItems else visibleItems.filter { matchesQuery(it, tokens) }
-        val hex = colorFilterHex
-        if (hex != null && hex.length == 6) {
-            val pr = hex.substring(0, 2).toIntOrNull(16) ?: 0
-            val pg = hex.substring(2, 4).toIntOrNull(16) ?: 0
-            val pb = hex.substring(4, 6).toIntOrNull(16) ?: 0
-            filtered = filtered
-                .mapNotNull { item ->
-                    val rawColor = item.colorValues.firstOrNull()?.takeIf { it.isNotBlank() } ?: item.colorUid
-                    val parsed = parseColorValue(rawColor) ?: return@mapNotNull null
-                    val ir = (parsed.red * 255).toInt()
-                    val ig = (parsed.green * 255).toInt()
-                    val ib = (parsed.blue * 255).toInt()
-                    val dist = rgbDistance(pr, pg, pb, ir, ig, ib)
-                    if (dist <= 100.0) Pair(item, dist) else null
-                }
-                .sortedBy { it.second }
-                .map { it.first }
-        } else {
-            filtered = filtered.sortedWith(
-                compareBy<ShareTagItem> { it.materialType.ifBlank { "\uFFFF" } }
-                    .thenBy { it.materialDetailedType.ifBlank { "\uFFFF" } }
-                    .thenByDescending { it.productionDate.ifBlank { "" } }
-            )
-        }
-        filtered
+    LaunchedEffect(items, hideCopiedTags, copyThreshold, queryText, colorHex, locales, tagViewMode) {
+        if (queryText.isNotEmpty()) delay(120)
+        result = context.searchTags(
+            items, hideCopiedTags, copyThreshold, queryText, colorHex, tagViewMode == "category", unknownText
+        )
     }
-
-    val unknownLabel = stringResource(R.string.label_unknown)
-    val categories = remember(filteredItems) { buildCategoryGroups(filteredItems, unknownLabel) }
-
-    // 列表模式默认按"标签总数"排序:同材料类型的标签数越多越靠前(颜色筛选时保持按色差排序)。
-    val listItems = remember(filteredItems, colorFilterHex) {
-        val hex = colorFilterHex
-        if (hex != null && hex.length == 6) {
-            filteredItems
-        } else {
-            val countByType = filteredItems.groupingBy { it.materialType.ifBlank { "￿" } }.eachCount()
-            filteredItems.sortedWith(
-                compareByDescending<ShareTagItem> { countByType[it.materialType.ifBlank { "￿" }] ?: 0 }
-                    .thenBy { it.materialType.ifBlank { "￿" } }
-                    .thenBy { it.materialDetailedType.ifBlank { "￿" } }
-                    .thenByDescending { it.productionDate.ifBlank { "" } }
-            )
-        }
-    }
-
-    val selectedItem = items.firstOrNull { it.relativePath == selectedFileName }
+    val categories = result?.categories.orEmpty()
+    val listItems = result?.rows.orEmpty()
 
     Surface(modifier = modifier.fillMaxSize().neuBackground(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -947,10 +965,10 @@ fun TagScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Box {
-                    IconButton(onClick = { cameraLauncher.launch(null) }) {
+                    IconButton(onClick = pickCameraColor) {
                         Icon(
                             imageVector = AppIcons.PhotoCamera,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.creality_btn_camera_color),
                             tint = if (colorFilterHex != null)
                                 MaterialTheme.colorScheme.primary
                             else
@@ -975,7 +993,7 @@ fun TagScreen(
                     IconButton(onClick = { colorFilterHex = null }) {
                         Icon(
                             imageVector = AppIcons.Close,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.tag_clear_color_filter),
                             modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -987,7 +1005,7 @@ fun TagScreen(
                 Text(text = hintMessage, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                text = stringResource(R.string.tag_summary_format, items.size, filteredItems.size),
+                text = stringResource(R.string.tag_summary_format, items.size, listItems.size),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -997,12 +1015,9 @@ fun TagScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp)
             ) {
                 PullToRefreshBox(
-                    isRefreshing = isRefreshing,
+                    isRefreshing = loading,
                     onRefresh = {
-                        if (!isRefreshing && !loading) {
-                            isRefreshing = true
-                            onRefresh()
-                        }
+                        if (!loading) onRefresh()
                     },
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -1010,7 +1025,7 @@ fun TagScreen(
                     if (tagViewMode == "category") {
                         CategoryView(
                             categories = categories,
-                            selectedRelativePath = selectedFileName,
+                            selectedUid = selectedUid,
                             expandedCategoryKeys = expandedCategoryKeys,
                             onExpandedCategoryKeysChange = { expandedCategoryKeys = it },
                             categoryOrder = categoryOrder,
@@ -1019,7 +1034,7 @@ fun TagScreen(
                                 context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
                                     .edit().putString("tag_category_order", newOrder.joinToString("\u001F")).apply()
                             },
-                            onSelect = { item -> selectedFileName = item.relativePath },
+                            onSelect = { item -> selectedUid = item.sourceUid },
                             unknownText = unknownText,
                             unknownColorText = unknownColorText,
                             unknownColorIdText = unknownColorIdText,
@@ -1030,11 +1045,11 @@ fun TagScreen(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(listItems, key = { it.relativePath }) { item ->
+                            items(listItems, key = { it.sourceUid }) { item ->
                                 TagListItem(
                                     item = item,
-                                    selected = item.relativePath == selectedFileName,
-                                    onSelect = { selectedFileName = item.relativePath },
+                                    selected = item.sourceUid == selectedUid,
+                                    onSelect = { selectedUid = item.sourceUid },
                                     onDeleteRequest = { pendingDeleteItem = item },
                                     unknownText = unknownText,
                                     unknownColorText = unknownColorText,
@@ -1045,7 +1060,7 @@ fun TagScreen(
                             }
                         }
                     }
-                    if (loading) {
+                    if (loading || result == null) {
                         Row(
                             modifier = Modifier.align(Alignment.Center).padding(8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1066,7 +1081,9 @@ fun TagScreen(
             ) {
                 Column {
                     Row(
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.fillMaxWidth().clickable(
+                            onClickLabel = stringResource(if (noticesExpanded) R.string.cost_collapse else R.string.cost_expand)
+                        ) {
                         val v = !noticesExpanded
                         noticesExpanded = v
                         context.getSharedPreferences("ui_prefs", android.content.Context.MODE_PRIVATE)
@@ -1126,20 +1143,9 @@ fun TagScreen(
                 }
             }
 
-            val bmp = cameraBitmap
-            if (showCameraColorPicker && bmp != null) {
-                CameraColorPickerDialog(
-                    bitmap = bmp,
-                    onColorSelected = { hex ->
-                        colorFilterHex = hex
-                        showCameraColorPicker = false
-                    },
-                    onDismiss = { showCameraColorPicker = false }
-                )
-            }
-
             val deleteTarget = pendingDeleteItem
             if (deleteTarget != null) {
+                val deleteSuccessText = stringResource(R.string.share_tag_delete_success_format, deleteTarget.sourceUid)
                 AppAlertDialog(
                     onDismissRequest = { pendingDeleteItem = null },
                     title = { Text(stringResource(R.string.tag_delete_confirm_title)) },
@@ -1148,10 +1154,8 @@ fun TagScreen(
                         TextButton(onClick = {
                             val message = onDelete(deleteTarget)
                             hintMessage = message
-                            val lowerMsg = message.lowercase()
-                            val deleted = message.startsWith("删除成功") || message.contains("已从列表移除") ||
-                                lowerMsg.startsWith("delete success") || lowerMsg.contains("removed from list")
-                            if (deleted && selectedFileName == deleteTarget.relativePath) selectedFileName = null
+                            val deleted = message == deleteSuccessText
+                            if (deleted && selectedUid == deleteTarget.sourceUid) selectedUid = null
                             pendingDeleteItem = null
                         }) { Text(stringResource(R.string.action_delete)) }
                     },
@@ -1232,27 +1236,34 @@ fun TagScreen(
             }
 
             if (writeStatusMessage.isNotBlank()) {
-                val statusColor = when {
-                    writeStatusMessage.contains("成功", ignoreCase = true) ||
-                        writeStatusMessage.contains("success", ignoreCase = true) -> MaterialTheme.colorScheme.primary
-                    writeStatusMessage.contains("失败", ignoreCase = true) ||
-                        writeStatusMessage.contains("fail", ignoreCase = true) ||
-                        writeStatusMessage.contains("error", ignoreCase = true) -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                val recoveryReady = preselectedFileName != null &&
+                    writeStatusMessage == stringResource(R.string.copy_recovery_found, preselectedFileName.removeSuffix(".txt"))
+                val inProgress = recoveryReady || writeStatusMessage == stringResource(R.string.copy_recovery_searching) ||
+                    (writeInProgress || cModifyInProgress) && (
+                        writeStatusMessage == stringResource(R.string.copy_write_ready) ||
+                        writeStatusMessage == stringResource(R.string.copy_write_in_progress) ||
+                        writeStatusMessage == stringResource(R.string.copy_verify_in_progress) ||
+                        writeStatusMessage == stringResource(R.string.copy_write_done_verifying) ||
+                        writeStatusMessage == stringResource(R.string.tag_c_modify_ready) ||
+                        writeStatusMessage == stringResource(R.string.tag_c_modify_in_progress) ||
+                        matchesSectorProgress(writeStatusMessage, R.string.bambu_nfc_format_trailer_status_format) ||
+                        matchesSectorProgress(writeStatusMessage, R.string.bambu_nfc_format_clearing_status_format) ||
+                        matchesSectorProgress(writeStatusMessage, R.string.bambu_nfc_write_sector_status_format)
+                    )
+                val statusColor = when (writeStatusMessage) {
+                    stringResource(R.string.copy_write_verify_success),
+                    stringResource(R.string.bambu_nfc_verify_success),
+                    stringResource(R.string.bambu_nfc_write_success) -> MaterialTheme.colorScheme.primary
+                    stringResource(R.string.copy_write_stopped_leave_page),
+                    stringResource(R.string.copy_duplicate_canceled),
+                    stringResource(R.string.copy_finish_current_task_first) -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> if (inProgress) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                 }
-                val writeInProgress = writeStatusMessage.contains("正在") ||
-                    writeStatusMessage.contains("请稍候") ||
-                    writeStatusMessage.contains("准备就绪") ||
-                    writeStatusMessage.contains("请将目标") ||
-                    writeStatusMessage.contains("in progress", ignoreCase = true) ||
-                    writeStatusMessage.contains("please wait", ignoreCase = true) ||
-                    writeStatusMessage.contains("ready:", ignoreCase = true) ||
-                    writeStatusMessage.contains("keep the", ignoreCase = true)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (writeInProgress) {
+                    if (inProgress) {
                         AppCircularProgressIndicator(modifier = Modifier.size(15.dp))
                     }
                     Text(text = writeStatusMessage, fontSize = 13.sp, color = statusColor, fontWeight = FontWeight.Bold)

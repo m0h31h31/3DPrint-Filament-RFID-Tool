@@ -1,7 +1,10 @@
 package com.m0h31h31.bamburfidreader.ui.screens
 
 import com.m0h31h31.bamburfidreader.ui.components.AppAlertDialog
+import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -37,6 +40,7 @@ import com.m0h31h31.bamburfidreader.model.CrealityMaterial
 import com.m0h31h31.bamburfidreader.model.CrealityTagData
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.ui.components.localizedDescription
 import com.m0h31h31.bamburfidreader.ui.components.AppIcons
 import com.m0h31h31.bamburfidreader.ui.components.NeuPanel
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +48,48 @@ import kotlinx.coroutines.withContext
 
 private val CREALITY_WEIGHT_OPTIONS = listOf("1 KG", "750 G", "600 G", "500 G", "250 G")
 
+// Keep the NFC weight codes unchanged in selections and write requests.
+@Composable
+internal fun crealityWeightLabel(weight: String): String {
+    val number = weight.substringBefore(' ').toIntOrNull() ?: return weight
+    return when (weight.substringAfter(' ')) {
+        "KG" -> stringResource(R.string.creality_weight_kg, number)
+        "G" -> stringResource(R.string.data_remaining_grams_format, number)
+        else -> weight
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Camera color picker dialog
 // ---------------------------------------------------------------------------
+
+@Composable
+internal fun rememberCameraColorPicker(onColorSelected: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        // Hardware bitmaps cannot be sampled with getPixel.
+        preview = if (bitmap != null && bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } else bitmap
+    }
+    preview?.let { bitmap ->
+        CameraColorPickerDialog(
+            bitmap = bitmap,
+            onColorSelected = { hex -> preview = null; onColorSelected(hex) },
+            onDismiss = { preview = null }
+        )
+    }
+    return {
+        try {
+            launcher.launch(null)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, R.string.failure_permission, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
 
 @Composable
 fun CameraColorPickerDialog(
@@ -54,9 +97,9 @@ fun CameraColorPickerDialog(
     onColorSelected: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var tapOffset by remember { mutableStateOf<Offset?>(null) }
-    var pickedHex by remember { mutableStateOf("") }
-    var pickedColor by remember { mutableStateOf<Color?>(null) }
+    var tapOffset by remember(bitmap) { mutableStateOf<Offset?>(null) }
+    var pickedHex by remember(bitmap) { mutableStateOf("") }
+    var pickedColor by remember(bitmap) { mutableStateOf<Color?>(null) }
     val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     val aspectRatio = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
 
@@ -66,7 +109,8 @@ fun CameraColorPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // 颜色预览 / 提示
-                if (pickedColor != null) {
+                val color = pickedColor
+                if (color != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -75,7 +119,7 @@ fun CameraColorPickerDialog(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(pickedColor!!)
+                                .background(color)
                                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                         )
                         Text(
@@ -101,14 +145,14 @@ fun CameraColorPickerDialog(
                 ) {
                     Image(
                         bitmap = imageBitmap,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.creality_camera_color_hint),
                         contentScale = ContentScale.FillBounds,
                         modifier = Modifier.fillMaxSize()
                     )
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(Unit) {
+                            .pointerInput(bitmap) {
                                 detectTapGestures { offset ->
                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                     val h = size.height.toFloat().coerceAtLeast(1f)
@@ -222,6 +266,7 @@ fun ColorPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(200.dp)
+                        .localizedDescription(R.string.creality_color_sv)
                         .clip(RoundedCornerShape(8.dp))
                 ) {
                     Canvas(
@@ -305,7 +350,8 @@ fun ColorPickerDialog(
                         value = hue,
                         onValueChange = { newHue -> hue = newHue; hexInputDirty = false },
                         valueRange = 0f..360f,
-                        modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                        modifier = Modifier.fillMaxWidth().align(Alignment.Center)
+                            .localizedDescription(R.string.creality_label_hue),
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
                             activeTrackColor = Color.Transparent,
@@ -368,7 +414,8 @@ private fun DropdownSelector(
     selected: String,
     options: List<String>,
     onSelected: (String) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    displayLabel: @Composable (String) -> String = { it }
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -377,19 +424,19 @@ private fun DropdownSelector(
         modifier = Modifier.fillMaxWidth()
     ) {
         OutlinedTextField(
-            value = selected,
+            value = displayLabel(selected),
             onValueChange = {},
             readOnly = true,
             enabled = enabled,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option) },
+                    text = { Text(displayLabel(option)) },
                     onClick = { onSelected(option); expanded = false }
                 )
             }
@@ -424,16 +471,9 @@ fun CrealityScreen(
     var selectedColorHex by remember { mutableStateOf("FF0000") }
     var selectedWeight by remember { mutableStateOf(CREALITY_WEIGHT_OPTIONS[0]) }
     var showColorPicker by remember { mutableStateOf(false) }
-    var cameraBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var showCameraColorPicker by remember { mutableStateOf(false) }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
-            cameraBitmap = bitmap
-            showCameraColorPicker = true
-        }
+    val pickCameraColor = rememberCameraColorPicker { selectedColorHex = it }
+    var needsMaterialSelection by remember(crealityTagData, dbHelper) {
+        mutableStateOf(crealityTagData != null)
     }
 
     // Load brands on first composition
@@ -487,8 +527,10 @@ fun CrealityScreen(
     }
 
     // Auto-fill form when a tag is read
-    LaunchedEffect(crealityTagData) {
+    LaunchedEffect(crealityTagData, dbHelper) {
         val data = crealityTagData ?: return@LaunchedEffect
+        selectedColorHex = data.colorHex
+        selectedWeight = data.weight.takeIf { it in CREALITY_WEIGHT_OPTIONS }.orEmpty()
         if (dbHelper != null) {
             val mat = withContext(Dispatchers.IO) {
                 dbHelper.getCrealityMaterialById(dbHelper.readableDatabase, data.materialId)
@@ -499,13 +541,20 @@ fun CrealityScreen(
                 selectedType = mat.materialType
                 selectedMaterialId = mat.materialId
                 selectedMaterialName = mat.name
+                needsMaterialSelection = false
             }
         }
-        selectedColorHex = data.colorHex
-        selectedWeight = data.weight
     }
 
-    val canWrite = selectedMaterialId.isNotEmpty() && selectedWeight.isNotEmpty()
+    // Don't prepare a write with a previous scan's material, stale dropdown rows
+    // or the default weight used by the encoder for unrecognized codes.
+    val currentMaterials = materials.takeIf {
+        it.firstOrNull()?.let { row -> row.brand == selectedBrand && row.materialType == selectedType } == true
+    }.orEmpty()
+    val canWrite = !needsMaterialSelection && selectedMaterialId.isNotEmpty() &&
+        currentMaterials.any { it.materialId == selectedMaterialId } &&
+        selectedWeight in CREALITY_WEIGHT_OPTIONS && selectedColorHex.length == 6 &&
+        selectedColorHex.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().statusBarsPadding(),
@@ -559,16 +608,19 @@ fun CrealityScreen(
                     // Material dropdown
                     DropdownSelector(
                         label = stringResource(R.string.creality_label_name),
-                        selected = selectedMaterialName.ifEmpty { stringResource(R.string.creality_select_material) },
-                        options = materials.map { it.name },
+                        selected = if (needsMaterialSelection || currentMaterials.isEmpty() || selectedMaterialName.isEmpty()) {
+                            stringResource(R.string.creality_select_material)
+                        } else selectedMaterialName,
+                        options = currentMaterials.map { it.name },
                         onSelected = { name ->
-                            val mat = materials.firstOrNull { it.name == name }
+                            val mat = currentMaterials.firstOrNull { it.name == name }
                             if (mat != null) {
                                 selectedMaterialId = mat.materialId
                                 selectedMaterialName = mat.name
+                                needsMaterialSelection = false
                             }
                         },
-                        enabled = selectedType.isNotEmpty() && materials.isNotEmpty() && !writeInProgress
+                        enabled = selectedType.isNotEmpty() && currentMaterials.isNotEmpty() && !writeInProgress
                     )
 
                     // Color row
@@ -602,7 +654,7 @@ fun CrealityScreen(
                                         MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                                         RoundedCornerShape(6.dp)
                                     )
-                                    .clickable(enabled = !writeInProgress) { showColorPicker = true }
+                                    .clickable(enabled = !writeInProgress, onClickLabel = stringResource(R.string.creality_btn_pick_color)) { showColorPicker = true }
                             )
                             Text(
                                 text = "#${selectedColorHex.uppercase()}",
@@ -622,7 +674,7 @@ fun CrealityScreen(
                                 )
                             }
                             OutlinedButton(
-                                onClick = { cameraLauncher.launch(null) },
+                                onClick = pickCameraColor,
                                 enabled = !writeInProgress,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
@@ -640,6 +692,7 @@ fun CrealityScreen(
                         selected = selectedWeight.ifEmpty { stringResource(R.string.creality_select_weight) },
                         options = CREALITY_WEIGHT_OPTIONS,
                         onSelected = { selectedWeight = it },
+                        displayLabel = { crealityWeightLabel(it) },
                         enabled = !writeInProgress
                     )
                 }
@@ -731,7 +784,7 @@ fun CrealityScreen(
             ) {
                 Image(
                     painter = androidx.compose.ui.res.painterResource(R.drawable.creality_logo_black),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.content_logo_creality),
                     modifier = Modifier
                         .height(56.dp)
                         .alpha(0.18f),
@@ -747,16 +800,6 @@ fun CrealityScreen(
             initialHex = selectedColorHex,
             onColorSelected = { hex -> selectedColorHex = hex; showColorPicker = false },
             onDismiss = { showColorPicker = false }
-        )
-    }
-
-    // Camera color picker dialog
-    val bmp = cameraBitmap
-    if (showCameraColorPicker && bmp != null) {
-        CameraColorPickerDialog(
-            bitmap = bmp,
-            onColorSelected = { hex -> selectedColorHex = hex; showCameraColorPicker = false },
-            onDismiss = { showCameraColorPicker = false }
         )
     }
 }

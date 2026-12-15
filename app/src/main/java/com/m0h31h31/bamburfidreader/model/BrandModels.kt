@@ -59,7 +59,6 @@ data class SnapmakerShareTagItem(
     val weight: Int,     // grams
     val rgb1: Int,
     val mfDate: String,
-    val rawBlocks: List<ByteArray?>,
     val dbId: Long = -1L,
     val copyCount: Int = 0
 )

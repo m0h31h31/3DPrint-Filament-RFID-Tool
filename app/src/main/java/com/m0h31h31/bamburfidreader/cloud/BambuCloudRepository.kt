@@ -1,6 +1,24 @@
 package com.m0h31h31.bamburfidreader.cloud
 
 import android.content.Context
+import androidx.annotation.StringRes
+import com.m0h31h31.bamburfidreader.R
+
+// Keep response bodies in the API result. UI messages are selected by reason or HTTP status.
+@get:StringRes
+private val BambuCloudApiResult.Failure.reasonId: Int
+    get() = when (loginFailureReason) {
+        BambuCloudLoginFailureReason.ACCOUNT_OR_PASSWORD_INCORRECT -> R.string.cloud_status_account_password_incorrect
+        BambuCloudLoginFailureReason.VERIFICATION_CODE_INCORRECT -> R.string.cloud_status_verification_code_incorrect
+        null -> when (statusCode ?: 0) {
+            0, 408, 504 -> R.string.cloud_error_network
+            401 -> R.string.cloud_error_sign_in
+            403, 418 -> R.string.cloud_error_not_allowed
+            429 -> R.string.cloud_error_too_many
+            in 500..599 -> R.string.cloud_error_service
+            else -> R.string.cloud_error_retry
+        }
+    }
 
 class BambuCloudRepository(
     private val serviceForRegion: (BambuCloudRegion) -> BambuCloudService,
@@ -26,7 +44,7 @@ class BambuCloudRepository(
 
     suspend fun refreshAccount(): BambuCloudRepositoryResult {
         val currentSession = sessionStore.loadSession()
-            ?: return BambuCloudRepositoryResult.Failure("Not logged in")
+            ?: return BambuCloudRepositoryResult.Failure(reasonId = R.string.cloud_error_sign_in)
         val service = serviceForRegion(currentSession.region)
         val account = when (val accountResult = service.fetchAccount(currentSession.tokens.accessToken)) {
             is BambuCloudApiResult.Success -> accountResult.value
@@ -37,8 +55,12 @@ class BambuCloudRepository(
                 return BambuCloudRepositoryResult.CaptchaRequired(accountResult.captchaId, accountResult.scene, accountResult.message)
             }
             is BambuCloudApiResult.Failure -> {
-                return BambuCloudRepositoryResult.Failure(accountResult.message)
+                return BambuCloudRepositoryResult.Failure(accountResult.message, reasonId = accountResult.reasonId)
             }
+        }
+        // The user may have signed out or switched sessions while fetchAccount was suspended.
+        if (sessionStore.loadSession() != currentSession) {
+            return BambuCloudRepositoryResult.Failure(reasonId = R.string.cloud_error_sign_in)
         }
         val refreshed = currentSession.copy(account = account)
         sessionStore.saveSession(refreshed)
@@ -47,15 +69,15 @@ class BambuCloudRepository(
 
     suspend fun fetchPrinters(): BambuCloudPrinterResult {
         val currentSession = sessionStore.loadSession()
-            ?: return BambuCloudPrinterResult.Failure("Not logged in")
+            ?: return BambuCloudPrinterResult.Failure(reasonId = R.string.cloud_error_sign_in)
         val service = serviceForRegion(currentSession.region)
         return when (val result = service.fetchPrinters(currentSession.tokens.accessToken)) {
             is BambuCloudApiResult.Success -> BambuCloudPrinterResult.Success(result.value)
             BambuCloudApiResult.VerificationCodeRequired -> {
-                BambuCloudPrinterResult.Failure("Verification code required")
+                BambuCloudPrinterResult.Failure(reasonId = R.string.cloud_error_sign_in)
             }
-            is BambuCloudApiResult.CaptchaRequired -> BambuCloudPrinterResult.Failure(result.message)
-            is BambuCloudApiResult.Failure -> BambuCloudPrinterResult.Failure(result.message)
+            is BambuCloudApiResult.CaptchaRequired -> BambuCloudPrinterResult.Failure(result.message, R.string.cloud_error_sign_in)
+            is BambuCloudApiResult.Failure -> BambuCloudPrinterResult.Failure(result.message, result.reasonId)
         }
     }
 
@@ -64,35 +86,35 @@ class BambuCloudRepository(
         limit: Int = 20
     ): BambuCloudFilamentResult {
         val currentSession = sessionStore.loadSession()
-            ?: return BambuCloudFilamentResult.Failure("Not logged in")
+            ?: return BambuCloudFilamentResult.Failure(reasonId = R.string.cloud_error_sign_in)
         val service = serviceForRegion(currentSession.region)
         return when (val result = service.fetchFilaments(currentSession.tokens.accessToken, offset, limit)) {
             is BambuCloudApiResult.Success -> BambuCloudFilamentResult.Success(result.value)
             BambuCloudApiResult.VerificationCodeRequired -> {
-                BambuCloudFilamentResult.Failure("Verification code required")
+                BambuCloudFilamentResult.Failure(reasonId = R.string.cloud_error_sign_in)
             }
-            is BambuCloudApiResult.CaptchaRequired -> BambuCloudFilamentResult.Failure(result.message)
-            is BambuCloudApiResult.Failure -> BambuCloudFilamentResult.Failure(result.message)
+            is BambuCloudApiResult.CaptchaRequired -> BambuCloudFilamentResult.Failure(result.message, R.string.cloud_error_sign_in)
+            is BambuCloudApiResult.Failure -> BambuCloudFilamentResult.Failure(result.message, result.reasonId)
         }
     }
 
     suspend fun updateFilament(update: BambuCloudFilamentUpdate): BambuCloudFilamentMutationResult {
         val currentSession = sessionStore.loadSession()
-            ?: return BambuCloudFilamentMutationResult.Failure("Not logged in")
+            ?: return BambuCloudFilamentMutationResult.Failure(reasonId = R.string.cloud_error_sign_in)
         val service = serviceForRegion(currentSession.region)
         return when (val result = service.updateFilament(currentSession.tokens.accessToken, update)) {
             is BambuCloudApiResult.Success -> BambuCloudFilamentMutationResult.Success
             BambuCloudApiResult.VerificationCodeRequired -> {
-                BambuCloudFilamentMutationResult.Failure("Verification code required")
+                BambuCloudFilamentMutationResult.Failure(reasonId = R.string.cloud_error_sign_in)
             }
-            is BambuCloudApiResult.CaptchaRequired -> BambuCloudFilamentMutationResult.Failure(result.message)
-            is BambuCloudApiResult.Failure -> BambuCloudFilamentMutationResult.Failure(result.message)
+            is BambuCloudApiResult.CaptchaRequired -> BambuCloudFilamentMutationResult.Failure(result.message, R.string.cloud_error_sign_in)
+            is BambuCloudApiResult.Failure -> BambuCloudFilamentMutationResult.Failure(result.message, result.reasonId)
         }
     }
 
     suspend fun deleteFilament(filament: BambuCloudFilament): BambuCloudFilamentMutationResult {
         val currentSession = sessionStore.loadSession()
-            ?: return BambuCloudFilamentMutationResult.Failure("Not logged in")
+            ?: return BambuCloudFilamentMutationResult.Failure(reasonId = R.string.cloud_error_sign_in)
         val service = serviceForRegion(currentSession.region)
         return when (
             val result = service.deleteFilaments(
@@ -103,10 +125,10 @@ class BambuCloudRepository(
         ) {
             is BambuCloudApiResult.Success -> BambuCloudFilamentMutationResult.Success
             BambuCloudApiResult.VerificationCodeRequired -> {
-                BambuCloudFilamentMutationResult.Failure("Verification code required")
+                BambuCloudFilamentMutationResult.Failure(reasonId = R.string.cloud_error_sign_in)
             }
-            is BambuCloudApiResult.CaptchaRequired -> BambuCloudFilamentMutationResult.Failure(result.message)
-            is BambuCloudApiResult.Failure -> BambuCloudFilamentMutationResult.Failure(result.message)
+            is BambuCloudApiResult.CaptchaRequired -> BambuCloudFilamentMutationResult.Failure(result.message, R.string.cloud_error_sign_in)
+            is BambuCloudApiResult.Failure -> BambuCloudFilamentMutationResult.Failure(result.message, result.reasonId)
         }
     }
 
@@ -116,13 +138,13 @@ class BambuCloudRepository(
         status: Int = 0
     ): BambuCloudTaskResult {
         val currentSession = sessionStore.loadSession()
-            ?: return BambuCloudTaskResult.Failure("Not logged in")
+            ?: return BambuCloudTaskResult.Failure(reasonId = R.string.cloud_error_sign_in)
         val service = serviceForRegion(currentSession.region)
         return when (val result = service.fetchTasks(currentSession.tokens.accessToken, offset, limit, status)) {
             is BambuCloudApiResult.Success -> BambuCloudTaskResult.Success(result.value)
-            BambuCloudApiResult.VerificationCodeRequired -> BambuCloudTaskResult.Failure("Verification code required")
-            is BambuCloudApiResult.CaptchaRequired -> BambuCloudTaskResult.Failure(result.message)
-            is BambuCloudApiResult.Failure -> BambuCloudTaskResult.Failure(result.message)
+            BambuCloudApiResult.VerificationCodeRequired -> BambuCloudTaskResult.Failure(reasonId = R.string.cloud_error_sign_in)
+            is BambuCloudApiResult.CaptchaRequired -> BambuCloudTaskResult.Failure(result.message, R.string.cloud_error_sign_in)
+            is BambuCloudApiResult.Failure -> BambuCloudTaskResult.Failure(result.message, result.reasonId)
         }
     }
 
@@ -172,12 +194,13 @@ class BambuCloudRepository(
             is BambuCloudApiResult.Failure -> {
                 return BambuCloudRepositoryResult.Failure(
                     message = tokenResult.message,
-                    loginFailureReason = tokenResult.loginFailureReason
+                    loginFailureReason = tokenResult.loginFailureReason,
+                    reasonId = tokenResult.reasonId
                 )
             }
         }
         if (tokens.accessToken.isBlank()) {
-            return BambuCloudRepositoryResult.Failure("Missing access token")
+            return BambuCloudRepositoryResult.Failure(reasonId = R.string.cloud_error_no_session)
         }
         val account = when (val accountResult = service.fetchAccount(tokens.accessToken)) {
             is BambuCloudApiResult.Success -> accountResult.value
@@ -188,7 +211,7 @@ class BambuCloudRepository(
                 return BambuCloudRepositoryResult.CaptchaRequired(accountResult.captchaId, accountResult.scene, accountResult.message)
             }
             is BambuCloudApiResult.Failure -> {
-                return BambuCloudRepositoryResult.Failure(accountResult.message)
+                return BambuCloudRepositoryResult.Failure(accountResult.message, reasonId = accountResult.reasonId)
             }
         }
         val savedAt = nowMillis()

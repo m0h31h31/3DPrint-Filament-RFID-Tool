@@ -11,12 +11,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.localizeColorType
 import com.m0h31h31.bamburfidreader.ui.theme.AppUiStyle
 import com.m0h31h31.bamburfidreader.ui.theme.LocalAppUiStyle
 import com.m0h31h31.bamburfidreader.ui.components.neuCard
@@ -65,17 +70,13 @@ fun ColorSwatch(
     shape: Shape = RoundedCornerShape(14.dp)
 ) {
     val uiStyle = LocalAppUiStyle.current
-    val parsedColors = colorValues.mapNotNull { parseColorValue(it) }
+    val parsedColors = remember(colorValues) { colorValues.mapNotNull(::parseColorValue) }
     val colors = if (parsedColors.isNotEmpty()) {
         parsedColors
     } else {
         listOf(MaterialTheme.colorScheme.surface)
     }
-    val resolvedType = when {
-        colorType.isNotBlank() -> colorType
-        colors.size > 1 -> "multi"
-        else -> "single"
-    }
+    val resolvedType = localizeColorType(colorType, LocalContext.current)
     val showCheckerboard = needsCheckerboard(colors)
     val borderColor = when (uiStyle) {
         AppUiStyle.MIUIX -> MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
@@ -90,9 +91,8 @@ fun ColorSwatch(
         AppUiStyle.NEUMORPHIC -> modifier.neuCard(shape = shape).clip(shape)
     }
 
-    val isGradient = resolvedType == "渐变色" || resolvedType.equals("gradient", ignoreCase = true)
-    val isMulti = resolvedType == "多拼色" || resolvedType == "多色" ||
-        resolvedType.equals("multi", ignoreCase = true) || resolvedType.equals("multicolor", ignoreCase = true)
+    val isGradient = colors.size > 1 && resolvedType == stringResource(R.string.color_type_gradient)
+    val isMulti = colors.size > 1 && (resolvedType.isBlank() || resolvedType == stringResource(R.string.color_type_multi))
 
     when {
         isGradient -> {

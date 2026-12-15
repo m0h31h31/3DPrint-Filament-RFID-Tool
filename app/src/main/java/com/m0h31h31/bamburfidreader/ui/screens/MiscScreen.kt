@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +56,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import com.m0h31h31.bamburfidreader.AppLanguage
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.ui.components.NeuButton
 import com.m0h31h31.bamburfidreader.ui.components.NeuPanel
@@ -107,71 +110,67 @@ private const val KEY_NOTICE_EXPANDED = "notice_expanded"
 private const val KEY_AD_EXPANDED = "ad_expanded"
 private const val KEY_NICKNAME = "user_nickname"
 
-internal fun resolveStatusTone(message: String): StatusTone {
-    val text = message.lowercase()
-    if (listOf("失败", "错误", "异常", "取消", "不可用", "未找到").any { it in text }) {
-        return StatusTone.ERROR
-    }
-    if (listOf("成功", "完成", "已保存", "已打包", "已停止", "已导入", "此卡可用").any { it in text }) {
-        return StatusTone.SUCCESS
-    }
-    if (listOf("提醒", "警告", "请", "等待", "准备", "覆盖", "正在").any { it in text }) {
-        return StatusTone.WARNING
-    }
-    return when {
-        listOf(
-            "失败",
-            "错误",
-            "异常",
-            "取消",
-            "不可用",
-            "failed",
-            "error",
-            "cancel",
-            "unavailable"
-        ).any { it in text } -> StatusTone.ERROR
+// Callbacks return display strings. Match whole localized templates, never keywords inside a
+// filename or an NFC test summary (a successful test may also list individual failed modes).
+private val statusResources = listOf(
+    StatusTone.SUCCESS to intArrayOf(
+        R.string.nfc_compat_success_format, R.string.nfc_compat_mode_changed_format, R.string.misc_nickname_saved,
+        R.string.db_backup_success, R.string.db_backup_success_download_format, R.string.db_import_success,
+        R.string.db_reset_success, R.string.format_success, R.string.bambu_nfc_format_success,
+        R.string.misc_cuid_available, R.string.tag_export_success_download_format, R.string.tag_export_success_format,
+        R.string.tag_import_success_format, R.string.tag_import_success_overwrite_format, R.string.bambu_import_success_format,
+        R.string.bambu_import_success_overwrite_format, R.string.snapmaker_import_success_format, R.string.snapmaker_import_dl_success_format,
+        R.string.self_tags_cleared_format, R.string.share_db_cleared_format,
+    ),
+    StatusTone.WARNING to intArrayOf(
+        R.string.misc_status_formatting, R.string.misc_status_testing, R.string.misc_format_ready,
+        R.string.misc_cuid_format_first, R.string.misc_cuid_test_ready, R.string.misc_finish_current_write_verify,
+        R.string.misc_select_tag_package_prompt, R.string.misc_exporting_tag_package, R.string.misc_importing_tag_package,
+        R.string.nfc_compat_read_ready, R.string.nfc_compat_write_ready, R.string.nfc_compat_testing_mode_format,
+        R.string.nfc_compat_test_running, R.string.write_finish_current_task_first, R.string.db_import_select_file,
+        R.string.tag_export_select_location, R.string.tag_import_zero_format,
+    ),
+    StatusTone.ERROR to intArrayOf(
+        R.string.nfc_compat_write_no_reliable_mode_format, R.string.nfc_compat_no_available_mode_format, R.string.nfc_compat_fail_no_mifare,
+        R.string.nfc_compat_fail_no_uid, R.string.nfc_compat_cancelled, R.string.misc_nickname_invalid,
+        R.string.misc_nickname_save_failed, R.string.misc_cuid_not_available, R.string.misc_cuid_test_failed,
+        R.string.misc_cuid_cancel, R.string.misc_cancel_format_task, R.string.db_backup_failed,
+        R.string.db_file_not_found, R.string.db_import_failed, R.string.db_import_invalid_file,
+        R.string.db_import_canceled, R.string.db_reset_failed, R.string.db_unavailable,
+        R.string.tag_import_failed_format, R.string.tag_import_failed_general_format, R.string.tag_import_invalid_zip,
+        R.string.tag_import_no_data, R.string.tag_import_no_txt_data, R.string.tag_export_failed_format,
+        R.string.tag_export_no_dir_format, R.string.tag_export_dir_empty, R.string.tag_export_prepare_failed,
+        R.string.snapmaker_import_failed_format, R.string.self_tags_not_found, R.string.self_tags_clear_failed_format,
+        R.string.share_db_clear_failed_format, R.string.format_failed_format, R.string.format_failed_sector0_all_failed,
+        R.string.bambu_nfc_retap_format,
+    ),
+)
 
-        listOf(
-            "成功",
-            "完成",
-            "已保存",
-            "已打包",
-            "已停止",
-            "已导入",
-            "此卡可用",
-            "success",
-            "completed",
-            "saved",
-            "exported",
-            "stopped",
-            "imported",
-            "card is usable"
-        ).any { it in text } -> StatusTone.SUCCESS
+private val statusArgument = Regex("""%(?:\d+\$)?[sd]""")
 
-        listOf(
-            "提醒",
-            "警告",
-            "请",
-            "等待",
-            "准备",
-            "覆盖",
-            "warning",
-            "please",
-            "wait",
-            "ready",
-            "overwrite"
-        ).any { it in text } -> StatusTone.WARNING
-
-        else -> StatusTone.INFO
+internal fun resolveStatusTone(message: String, text: (Int) -> String): StatusTone {
+    if (message.isBlank()) return StatusTone.INFO
+    for ((tone, ids) in statusResources) {
+        for (id in ids) {
+            val template = text(id)
+            if (template == message) return tone
+            if ('%' !in template || !message.startsWith(template.substringBefore('%'))) continue
+            val pattern = statusArgument.split(template).joinToString(".*", transform = Regex::escape)
+            if (Regex(pattern, RegexOption.DOT_MATCHES_ALL).matches(message)) return tone
+        }
     }
+    return StatusTone.INFO
 }
 
 @Composable
 private fun ModernMiscScreen(
     statusText: String,
+    statusTone: StatusTone,
     setMessage: (String) -> Unit,
     uiStyle: AppUiStyle,
     onUiStyleChange: (AppUiStyle) -> Unit,
+    appLanguage: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     colorPalette: ColorPalette,
@@ -243,6 +242,7 @@ private fun ModernMiscScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
     val coroutineScope = rememberCoroutineScope()
     val miscPrefs = remember(context) {
@@ -328,11 +328,13 @@ private fun ModernMiscScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ModernDot(color = MaterialTheme.colorScheme.primary, size = 12.dp)
+                    val color = if (statusTone == StatusTone.INFO) MaterialTheme.colorScheme.primary
+                        else statusToneColor(statusTone)
+                    ModernDot(color = color, size = 12.dp)
                     SelectionContainer(modifier = Modifier.weight(1f)) {
                         Text(
                             text = statusText,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = color,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -354,7 +356,7 @@ private fun ModernMiscScreen(
                 title = stringResource(R.string.misc_modern_section_appearance),
                 icon = com.m0h31h31.bamburfidreader.ui.components.AppIcons.Palette
             ) {
-                ModernSettingRow(
+                ModernChoiceRow(
                     title = stringResource(R.string.misc_ui_style),
                     subtitle = stringResource(R.string.misc_modern_style_hint)
                 ) {
@@ -369,7 +371,9 @@ private fun ModernMiscScreen(
                     )
                 }
                 ModernDivider()
-                ModernSettingRow(title = stringResource(R.string.misc_theme_mode)) {
+                LanguageSetting(appLanguage, onLanguageChange, modern = true)
+                ModernDivider()
+                ModernChoiceRow(title = stringResource(R.string.misc_theme_mode)) {
                     ModernSegmented(
                         options = listOf(
                             ModernSeg(ThemeMode.SYSTEM, stringResource(R.string.misc_theme_mode_system)),
@@ -442,7 +446,7 @@ private fun ModernMiscScreen(
                     )
                 }
                 ModernDivider()
-                ModernSettingRow(
+                ModernChoiceRow(
                     title = stringResource(R.string.nfc_compat_mode_title),
                     subtitle = stringResource(R.string.nfc_compat_mode_short_desc)
                 ) {
@@ -626,7 +630,7 @@ private fun ModernMiscScreen(
                     ) { AppSwitch(checked = dualTagMode, onCheckedChange = onDualTagModeChange) }
                 }
                 ModernDivider()
-                ModernSettingRow(title = stringResource(R.string.config_tag_view_mode)) {
+                ModernChoiceRow(title = stringResource(R.string.config_tag_view_mode)) {
                     ModernSegmented(
                         options = listOf(
                             ModernSeg("list", stringResource(R.string.config_tag_view_list)),
@@ -778,15 +782,15 @@ private fun ModernMiscScreen(
                     onClick = {
                         val trimmed = nickname.trim()
                         if (trimmed.isEmpty() || trimmed.length > 16) {
-                            setMessage(context.getString(R.string.misc_nickname_invalid))
+                            setMessage(resources.getString(R.string.misc_nickname_invalid))
                             return@ModernPillButton
                         }
                         miscPrefs.edit().putString(KEY_NICKNAME, trimmed).apply()
                         coroutineScope.launch {
                             val ok = AnalyticsReporter.saveNickname(context, trimmed)
                             setMessage(
-                                if (ok) context.getString(R.string.misc_nickname_saved)
-                                else context.getString(R.string.misc_nickname_save_failed)
+                                if (ok) resources.getString(R.string.misc_nickname_saved)
+                                else resources.getString(R.string.misc_nickname_save_failed)
                             )
                         }
                     },
@@ -1038,7 +1042,7 @@ private fun ModernMiscScreen(
                     } else {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("#", modifier = Modifier.weight(0.5f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("UID", modifier = Modifier.weight(1.5f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.cloud_uid), modifier = Modifier.weight(1.5f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(stringResource(R.string.misc_my_shares_col_time), modifier = Modifier.weight(2f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider()
@@ -1330,6 +1334,40 @@ private fun ModernConfigSection(
     }
 }
 
+@Composable
+private fun ModernChoiceRow(
+    title: String,
+    subtitle: String? = null,
+    choices: @Composable () -> Unit
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                color = ModernWorkbenchTokens.Ink,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = ModernWorkbenchTokens.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        choices()
+    }
+}
+
 private data class ModernSeg(val key: Any?, val label: String)
 
 @Composable
@@ -1344,10 +1382,11 @@ private fun ModernSegmented(
         shape = RoundedCornerShape(11.dp),
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             options.forEach { option ->
                 val selected = option.key == selectedKey
@@ -1361,8 +1400,7 @@ private fun ModernSegmented(
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                         color = if (selected) Color.White else ModernWorkbenchTokens.Ink,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -1438,7 +1476,7 @@ private fun UiScaleStepper(uiScale: Float, onChange: (Float) -> Unit) {
             onClick = { onChange(snapUiScale(uiScale - 0.05f)) },
             enabled = uiScale > UI_SCALE_MIN + 0.001f
         ) { Text("−", style = MaterialTheme.typography.titleLarge) }
-        Text("${Math.round(uiScale * 100)}%", style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.format_percent, Math.round(uiScale * 100)), style = MaterialTheme.typography.bodyMedium)
         TextButton(
             onClick = { onChange(snapUiScale(uiScale + 0.05f)) },
             enabled = uiScale < UI_SCALE_MAX - 0.001f
@@ -1499,6 +1537,8 @@ fun MiscScreen(
     logoLinks: Map<String, ConfigManager.AppLinkConfig> = emptyMap(),
     uiStyle: AppUiStyle = DEFAULT_APP_UI_STYLE,
     onUiStyleChange: (AppUiStyle) -> Unit = {},
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
     colorPalette: ColorPalette = ColorPalette.OCEAN,
@@ -1552,6 +1592,7 @@ fun MiscScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
     val miscPrefs = remember(context) {
         context.getSharedPreferences(MISC_PREFS, android.content.Context.MODE_PRIVATE)
@@ -1575,6 +1616,9 @@ fun MiscScreen(
     val scrollState = androidx.compose.foundation.rememberScrollState()
     val effectiveMiscStatusMessage = miscStatusMessage.ifBlank { nfcCompatibilityStatusMessage }
     var visibleStatusMessage by remember { mutableStateOf("") }
+    val statusTone = remember(visibleStatusMessage, resources.configuration.locales) {
+        resolveStatusTone(visibleStatusMessage, resources::getString)
+    }
     var lastMiscStatusMessage by remember { mutableStateOf(effectiveMiscStatusMessage) }
     var lastPageMessage by remember { mutableStateOf(message) }
     var dismissedStatusMessage by rememberSaveable { mutableStateOf("") }
@@ -1695,9 +1739,12 @@ fun MiscScreen(
     if (uiStyle == AppUiStyle.MODERN_WORKBENCH || uiStyle == AppUiStyle.MODERN_WORKBENCH_COMPOSE) {
         ModernMiscScreen(
             statusText = visibleStatusMessage.ifBlank { stringResource(R.string.misc_status_idle) },
+            statusTone = statusTone,
             setMessage = { message = it },
             uiStyle = uiStyle,
             onUiStyleChange = onUiStyleChange,
+            appLanguage = appLanguage,
+            onLanguageChange = onLanguageChange,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             colorPalette = colorPalette,
@@ -1804,7 +1851,7 @@ fun MiscScreen(
         color = MaterialTheme.colorScheme.background
     ) {
         val statusText = visibleStatusMessage.ifBlank { stringResource(R.string.misc_status_idle) }
-        val visibleStatusColor = statusToneColor(resolveStatusTone(visibleStatusMessage))
+        val visibleStatusColor = statusToneColor(statusTone)
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             // ── Fixed status bar — always visible at top ────────────────────
             NeuPanel(
@@ -1813,11 +1860,10 @@ fun MiscScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 val statusIsWaiting = visibleStatusMessage.isNotBlank() && (
-                        visibleStatusMessage.contains("正在") ||
-                                visibleStatusMessage.contains("请稍候") ||
-                                visibleStatusMessage.contains("准备就绪") ||
-                                visibleStatusMessage.contains("请将目标")
-                        )
+                    formatInProgress || cuidTestInProgress || nfcCompatibilityTestInProgress ||
+                        visibleStatusMessage == stringResource(R.string.misc_importing_tag_package) ||
+                        visibleStatusMessage == stringResource(R.string.misc_exporting_tag_package)
+                    )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1897,22 +1943,26 @@ fun MiscScreen(
                             }
                         }
 
-                        Row(
+                        LanguageSetting(appLanguage, onLanguageChange, modern = false)
+
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = stringResource(R.string.misc_theme_mode),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.padding(end = 12.dp)
                             )
                             val themeModes = listOf(
                                 ThemeMode.LIGHT to stringResource(R.string.misc_theme_mode_light),
                                 ThemeMode.DARK to stringResource(R.string.misc_theme_mode_dark),
                                 ThemeMode.SYSTEM to stringResource(R.string.misc_theme_mode_system)
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 themeModes.forEach { (mode, label) ->
                                     val selected = themeMode == mode
@@ -2691,7 +2741,7 @@ fun MiscScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 Text(
-                                                    text = "UID",
+                                                    text = stringResource(R.string.cloud_uid),
                                                     modifier = Modifier.weight(1.5f),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
@@ -2806,15 +2856,19 @@ fun MiscScreen(
                             }
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = stringResource(R.string.config_tag_view_mode))
-                            Row(
+                            Text(
+                                text = stringResource(R.string.config_tag_view_mode),
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
+                            FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                itemVerticalAlignment = Alignment.CenterVertically
                             ) {
                                 listOf(
                                     "list" to R.string.config_tag_view_list,
@@ -3154,16 +3208,16 @@ fun MiscScreen(
                             onClick = {
                                 val trimmed = nickname.trim()
                                 if (trimmed.isEmpty() || trimmed.length > 16) {
-                                    message = context.getString(R.string.misc_nickname_invalid)
+                                    message = resources.getString(R.string.misc_nickname_invalid)
                                     return@NeuButton
                                 }
                                 miscPrefs.edit().putString(KEY_NICKNAME, trimmed).apply()
                                 coroutineScope.launch {
                                     val ok = AnalyticsReporter.saveNickname(context, trimmed)
                                     message = if (ok) {
-                                        context.getString(R.string.misc_nickname_saved)
+                                        resources.getString(R.string.misc_nickname_saved)
                                     } else {
-                                        context.getString(R.string.misc_nickname_save_failed)
+                                        resources.getString(R.string.misc_nickname_save_failed)
                                     }
                                 }
                             },
@@ -3333,7 +3387,7 @@ fun MiscScreen(
                                         shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier
-                                            .clickable { onStartUpdate(pendingUpdateInfo!!) }
+                                            .clickable { onStartUpdate(pendingUpdateInfo) }
                                             .padding(start = 6.dp)
                                     ) {
                                         Text(

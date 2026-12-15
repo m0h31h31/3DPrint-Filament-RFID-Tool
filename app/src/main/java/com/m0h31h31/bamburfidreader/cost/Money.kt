@@ -1,30 +1,59 @@
 package com.m0h31h31.bamburfidreader.cost
 
+import com.m0h31h31.bamburfidreader.AppLanguage
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormatSymbols
+import java.util.Locale
+
+internal fun numberLocale(): Locale =
+    Locale.getDefault().takeIf { AppLanguage.forLocale(it) != null } ?: Locale.ENGLISH
+
+// Android keyboards may emit either the app's separator or a period. Grouping is not accepted.
+internal fun String.toCostDecimalOrNull(locale: Locale = numberLocale()): Double? {
+    val decimal = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    return trim().replace(decimal, '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+internal fun String.withCostDecimal(locale: Locale = numberLocale()): String =
+    replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+
+// Scale the typed decimal exactly. Math.round(Double) loses decimal ties and
+// silently clamps oversized inputs to Long.MAX_VALUE.
+internal fun String.toScaledCostOrNull(scale: Int, locale: Locale): Long? {
+    val raw = trim().replace(DecimalFormatSymbols.getInstance(locale).decimalSeparator, '.')
+    if (raw.any { it !in '0'..'9' && it != '.' && it != '-' && it != '+' }) return null
+    val decimal = raw.toBigDecimalOrNull() ?: return null
+    val rounding = if (decimal.signum() < 0) RoundingMode.HALF_DOWN else RoundingMode.HALF_UP
+    return try {
+        decimal.movePointRight(scale).setScale(0, rounding).longValueExact()
+    } catch (_: ArithmeticException) {
+        null
+    }
+}
+
 /** 金额(分)与显示/输入互转工具。 */
 object Money {
     /** 货币符号:中文环境 ¥,其它 $。 */
-    fun symbol(): String =
-        if (java.util.Locale.getDefault().language.equals("zh", ignoreCase = true)) "¥" else "$"
+    fun symbol(locale: Locale = numberLocale()): String =
+        if (locale.language == "zh") "¥" else "$"
 
     /** 分 → "¥12.34" / "$12.34"(按当前语言)。 */
-    fun format(cents: Long): String {
-        val sign = if (cents < 0) "-" else ""
-        val abs = kotlin.math.abs(cents)
-        return "$sign${symbol()}${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
+    fun format(cents: Long, locale: Locale = numberLocale()): String {
+        val value = toPlain(cents, locale)
+        return if (cents < 0) "-${symbol(locale)}${value.removePrefix("-")}" else "${symbol(locale)}$value"
     }
 
     /** 分 → "12.34"(用于输入框)。 */
-    fun toPlain(cents: Long): String {
-        val abs = kotlin.math.abs(cents)
-        val s = "${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
-        return if (cents < 0) "-$s" else s
+    fun toPlain(cents: Long, locale: Locale = numberLocale()): String {
+        return BigDecimal.valueOf(cents, 2).toPlainString().withCostDecimal(locale)
     }
 
     /** "12.34"/"12" → 分;非法返回 null。 */
-    fun parse(text: String): Long? {
-        val t = text.trim().removePrefix("¥").removePrefix("$").trim()
-        if (t.isBlank()) return null
-        val d = t.toDoubleOrNull() ?: return null
-        return Math.round(d * 100)
+    fun parse(text: String, locale: Locale = numberLocale()): Long? {
+        val raw = text.trim()
+        val amount = raw.removePrefix("-").removePrefix("¥").removePrefix("$").trim()
+        val t = if (raw.startsWith("-")) "-$amount" else amount
+        return t.toScaledCostOrNull(2, locale)
     }
 }

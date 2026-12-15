@@ -36,6 +36,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,6 +83,7 @@ import com.m0h31h31.bamburfidreader.model.CrealityMaterial
 import com.m0h31h31.bamburfidreader.model.CrealityTagData
 import com.m0h31h31.bamburfidreader.model.NfcUiState
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.ui.components.localizedDescription
 import com.m0h31h31.bamburfidreader.model.ReaderBrand
 import com.m0h31h31.bamburfidreader.model.SnapmakerTagData
 import com.m0h31h31.bamburfidreader.logging.LogCollector
@@ -103,6 +108,10 @@ import com.m0h31h31.bamburfidreader.ui.theme.AppUiStyle
 import com.m0h31h31.bamburfidreader.ui.theme.BambuRfidReaderTheme
 import com.m0h31h31.bamburfidreader.ui.theme.LocalAppUiStyle
 import com.m0h31h31.bamburfidreader.util.parseColorValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,6 +121,12 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.text.selection.SelectionContainer
+
+@Composable
+private fun crealityDiameterLabel(raw: String): String {
+    val value = raw.toDoubleOrNull() ?: return raw
+    return stringResource(R.string.reader_diameter_value, value)
+}
 
 @Composable
 private fun CompactField(
@@ -135,6 +150,7 @@ private fun CompactField(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .semantics { contentDescription = label }
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         )
@@ -191,7 +207,7 @@ fun ReaderScreen(
     readerCrealityMaterial: CrealityMaterial? = null,
     readerSnapmakerTagData: SnapmakerTagData? = null,
     readerBrandStatus: String = "",
-    onReportAnomaly: ((cardUid: String) -> Unit)? = null,
+    onReportAnomaly: (suspend (cardUid: String) -> Boolean)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiStyle = LocalAppUiStyle.current
@@ -235,23 +251,23 @@ fun ReaderScreen(
         )
     }
     val context = LocalContext.current
+    val logScope = rememberCoroutineScope()
+    var packagingLogs by remember { mutableStateOf(false) }
     var logoTapCount by remember { mutableStateOf(0) }
     var logoLastTapAt by remember { mutableStateOf(0L) }
     var meritToastVisible by remember { mutableStateOf(false) }
     var meritToastNonce by remember { mutableStateOf(0) }
     var meritTotal by remember { mutableStateOf(loadMeritCount(context)) }
     var meritToastPaletteIndex by remember { mutableStateOf(0) }
-    var showOutboundConfirm by remember(state.trayUidHex) { mutableStateOf(false) }
-    var showAnomalyConfirm by remember { mutableStateOf(false) }
-    var anomalyReportResult by remember { mutableStateOf("") }
-    val coroutineScope = rememberCoroutineScope()
-    var editOriginalMaterial by remember { mutableStateOf(state.originalMaterial) }
-    var editNotes by remember { mutableStateOf(state.notes) }
-    val notesDebounceJob = remember { mutableStateOf<Job?>(null) }
-    // 扫卡或 UID 切换时，从 state 同步最新的原始耗材与备注（DB 中存储的值）
-    LaunchedEffect(state.trayUidHex, state.originalMaterial, state.notes) {
-        editOriginalMaterial = state.originalMaterial
-        editNotes = state.notes
+    var showOutboundConfirm by remember(state.trayUidHex, readerBrand) { mutableStateOf(false) }
+    var showAnomalyConfirm by remember(state.uidHex, readerBrand) { mutableStateOf(false) }
+    var editOriginalMaterial by remember(state.trayUidHex, state.originalMaterial) { mutableStateOf(state.originalMaterial) }
+    var editNotes by remember(state.trayUidHex, state.notes) { mutableStateOf(state.notes) }
+    val notesEdit = rememberReaderEdit(state.trayUidHex)
+    val weightEdit = rememberReaderEdit(state.trayUidHex)
+    fun saveNotes(material: String, notes: String) {
+        // Bind the draft to its own tray, even if the next scan arrives during the delay.
+        notesEdit.schedule { onNotesChange(state.trayUidHex, material, notes) }
     }
     val baseLogoTint = state.displayColors.firstNotNullOfOrNull { parseColorValue(it) }
         ?: parseColorValue(state.displayColorCode)
@@ -315,16 +331,7 @@ fun ReaderScreen(
                                 .padding(horizontal = 12.dp, vertical = 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val statusIsWaiting = displayStatus.contains("正在") ||
-                                displayStatus.contains("请稍候") ||
-                                displayStatus.contains("准备就绪") ||
-                                displayStatus.contains("请将目标") ||
-                                displayStatus.contains("in progress", ignoreCase = true) ||
-                                displayStatus.contains("please wait", ignoreCase = true) ||
-                                displayStatus.contains("ready:", ignoreCase = true) ||
-                                displayStatus.contains("keep the", ignoreCase = true) ||
-                                displayStatus.contains("downloading", ignoreCase = true) ||
-                                displayStatus.contains("waiting for rfid", ignoreCase = true)
+                            val statusIsWaiting = displayStatus == stringResource(R.string.status_waiting_tag)
                             if (statusIsWaiting) {
                                 AppCircularProgressIndicator(modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -345,7 +352,7 @@ fun ReaderScreen(
                                 AppSwitch(
                                     checked = voiceEnabled,
                                     onCheckedChange = onVoiceEnabledChange,
-                                    modifier = Modifier.scale(0.8f),
+                                    modifier = Modifier.scale(0.8f).localizedDescription(R.string.reader_voice_toggle),
                                 )
                                 Text(
                                     text = if (canOpenTtsSettings) stringResource(R.string.action_voice_settings)
@@ -373,14 +380,11 @@ fun ReaderScreen(
                 val trayUidAvailable = state.trayUidHex.isNotBlank()
                 val totalWeight = state.totalWeightGrams
                 val hasWeight = totalWeight > 0
-                val derivedGrams = if (hasWeight) {
-                    (totalWeight * state.remainingPercent / 100.0).roundToInt()
-                } else {
-                    0
-                }
+                val derivedGrams = state.currentGrams()
                 var gramsValue by remember(
                     state.trayUidHex,
                     state.remainingPercent,
+                    state.remainingGrams,
                     state.totalWeightGrams
                 ) {
                     mutableStateOf(derivedGrams.toFloat())
@@ -388,6 +392,7 @@ fun ReaderScreen(
                 var gramsText by remember(
                     state.trayUidHex,
                     state.remainingPercent,
+                    state.remainingGrams,
                     state.totalWeightGrams
                 ) {
                     mutableStateOf(if (hasWeight && derivedGrams > 0) derivedGrams.toString() else "")
@@ -399,11 +404,6 @@ fun ReaderScreen(
                     state.remainingPercent
                 }
                 
-                // 添加防抖机制
-                val scope = rememberCoroutineScope()
-                val debounceJob = remember {
-                    mutableStateOf<Job?>(null)
-                }
                 NeuPanel(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
@@ -425,15 +425,24 @@ fun ReaderScreen(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .clickable {
-                                                    val now = System.currentTimeMillis()
+                                                    if (packagingLogs) return@clickable
+                                                    val now = android.os.SystemClock.elapsedRealtime()
                                                     if (now - logoLastTapAt > 1500) logoTapCount = 0
                                                     logoLastTapAt = now
                                                     logoTapCount += 1
                                                     if (logoTapCount >= 5) {
                                                         logoTapCount = 0
-                                                        val result = LogCollector.packageLogs(context)
-                                                        logDebug(result)
-                                                        Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
+                                                        packagingLogs = true
+                                                        logScope.launch {
+                                                            try {
+                                                                val result = withContext(Dispatchers.IO) {
+                                                                    LogCollector.packageLogs(context).also(::logDebug)
+                                                                }
+                                                                Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
+                                                            } finally {
+                                                                packagingLogs = false
+                                                            }
+                                                        }
                                                     }
                                                 }
                                         )
@@ -530,12 +539,9 @@ fun ReaderScreen(
                                                             val next = digits.toIntOrNull()?.coerceIn(0, totalWeight) ?: 0
                                                             gramsValue = next.toFloat()
                                                             gramsText = if (digits.isEmpty() || next == 0) "" else next.toString()
-                                                            debounceJob.value?.cancel()
-                                                            debounceJob.value = scope.launch {
-                                                                delay(500)
-                                                                val finalGrams = gramsText.toIntOrNull()?.coerceIn(0, totalWeight) ?: 0
-                                                                val finalPercent = if (totalWeight > 0) ((finalGrams * 100f / totalWeight) * 10).roundToInt() / 10f else 0f
-                                                                onRemainingChange(state.trayUidHex, finalPercent, finalGrams)
+                                                            weightEdit.schedule {
+                                                                val percent = (next * 1000f / totalWeight).roundToInt() / 10f
+                                                                onRemainingChange(state.trayUidHex, percent, next)
                                                             }
                                                         } else {
                                                             gramsText = digits
@@ -543,11 +549,13 @@ fun ReaderScreen(
                                                     },
                                                     onDecrease = {
                                                         val next = (gramsInt - 1).coerceAtLeast(0)
+                                                        weightEdit.cancel()
                                                         gramsValue = next.toFloat(); gramsText = next.toString()
                                                         onRemainingChange(state.trayUidHex, (next * 100f / totalWeight), next)
                                                     },
                                                     onIncrease = {
                                                         val next = (gramsInt + 1).coerceAtMost(totalWeight)
+                                                        weightEdit.cancel()
                                                         gramsValue = next.toFloat(); gramsText = next.toString()
                                                         onRemainingChange(state.trayUidHex, (next * 100f / totalWeight), next)
                                                     },
@@ -609,6 +617,7 @@ fun ReaderScreen(
                                         value = gramsValue,
                                         onValueChange = { value ->
                                             if (trayUidAvailable && hasWeight) {
+                                                weightEdit.cancel()
                                                 val next = value.roundToInt().coerceIn(0, totalWeight)
                                                 gramsValue = next.toFloat()
                                                 gramsText = next.toString()
@@ -616,7 +625,8 @@ fun ReaderScreen(
                                         },
                                         valueRange = 0f..(if (hasWeight) totalWeight.toFloat() else 1f),
                                         enabled = trayUidAvailable && hasWeight,
-                                        modifier = Modifier.fillMaxWidth().height(30.dp),
+                                        modifier = Modifier.fillMaxWidth().height(30.dp)
+                                            .localizedDescription(R.string.inventory_remaining_grams_label),
                                         onValueChangeFinished = {
                                             if (trayUidAvailable && hasWeight) {
                                                 val finalGrams = gramsValue.roundToInt().coerceIn(0, totalWeight)
@@ -627,7 +637,7 @@ fun ReaderScreen(
                                     )
                                 }
                                 Text(
-                                    text = String.format("%.1f%%", percentValue),
+                                    text = stringResource(R.string.format_percent_decimal, percentValue),
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(start = 8.dp).width(56.dp),
                                     textAlign = TextAlign.End
@@ -636,7 +646,7 @@ fun ReaderScreen(
                         }
                     }
                 }
-                if (showRecoveryAction) {
+                if (readerBrand == ReaderBrand.BAMBU && showRecoveryAction) {
                     NeuButton(
                         text = stringResource(R.string.reader_recovery),
                         onClick = onAttemptRecovery,
@@ -651,6 +661,9 @@ fun ReaderScreen(
                         confirmButton = {
                             TextButton(
                                 onClick = {
+                                    // A pending upsert after deletion would recreate the inventory row.
+                                    weightEdit.cancel()
+                                    notesEdit.cancel()
                                     onTrayOutbound(state.trayUidHex)
                                     showOutboundConfirm = false
                                 }
@@ -668,42 +681,7 @@ fun ReaderScreen(
                     )
                 }
                 if (showAnomalyConfirm && onReportAnomaly != null) {
-                    val reportSuccessText = stringResource(R.string.anomaly_report_success)
-                    val reportFailText = stringResource(R.string.anomaly_report_fail)
-                    AppAlertDialog(
-                        onDismissRequest = { showAnomalyConfirm = false },
-                        title = { Text(stringResource(R.string.anomaly_dialog_title)) },
-                        text = { Text(stringResource(R.string.anomaly_dialog_message)) },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    val cardUid = state.uidHex
-                                    showAnomalyConfirm = false
-                                    coroutineScope.launch {
-                                        onReportAnomaly(cardUid)
-                                        anomalyReportResult = reportSuccessText
-                                        kotlinx.coroutines.delay(3000)
-                                        anomalyReportResult = ""
-                                    }
-                                }
-                            ) {
-                                Text(stringResource(R.string.anomaly_dialog_confirm))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showAnomalyConfirm = false }) {
-                                Text(stringResource(R.string.anomaly_dialog_cancel))
-                            }
-                        }
-                    )
-                }
-                if (anomalyReportResult.isNotBlank()) {
-                    Text(
-                        text = anomalyReportResult,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
+                    AnomalyReportDialog(state.uidHex, onReportAnomaly) { showAnomalyConfirm = false }
                 }
 
 //                if (state.blockHexes.any { it.isNotBlank() }) {
@@ -818,11 +796,7 @@ fun ReaderScreen(
                                                 value = editOriginalMaterial,
                                                 onValueChange = { newVal ->
                                                     editOriginalMaterial = newVal
-                                                    notesDebounceJob.value?.cancel()
-                                                    notesDebounceJob.value = scope.launch {
-                                                        delay(500)
-                                                        onNotesChange(state.trayUidHex, editOriginalMaterial, editNotes)
-                                                    }
+                                                    saveNotes(editOriginalMaterial, editNotes)
                                                 },
                                                 label = stringResource(R.string.reader_original_material),
                                                 modifier = Modifier.fillMaxWidth(0.7f)
@@ -831,11 +805,7 @@ fun ReaderScreen(
                                                 value = editNotes,
                                                 onValueChange = { newVal ->
                                                     editNotes = newVal
-                                                    notesDebounceJob.value?.cancel()
-                                                    notesDebounceJob.value = scope.launch {
-                                                        delay(500)
-                                                        onNotesChange(state.trayUidHex, editOriginalMaterial, editNotes)
-                                                    }
+                                                    saveNotes(editOriginalMaterial, editNotes)
                                                 },
                                                 label = stringResource(R.string.reader_notes),
                                                 modifier = Modifier.fillMaxWidth(0.7f)
@@ -855,7 +825,7 @@ fun ReaderScreen(
                                                 InfoLine(label = stringResource(R.string.reader_label_card_uid),  value = d.uidHex, style = MaterialTheme.typography.bodySmall, inline = true)
                                             InfoLine(label = stringResource(R.string.reader_label_material_id),   value = d.materialId, style = MaterialTheme.typography.bodySmall, inline = true)
                                             InfoLine(label = stringResource(R.string.reader_label_color),     value = "#${d.colorHex}", style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_weight),     value = d.weight, style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_weight),     value = crealityWeightLabel(d.weight), style = MaterialTheme.typography.bodySmall, inline = true)
                                             if (d.serial.isNotBlank())
                                                 InfoLine(label = stringResource(R.string.reader_label_serial), value = d.serial, style = MaterialTheme.typography.bodySmall, inline = true)
                                             if (d.vendorId.isNotBlank())
@@ -866,9 +836,9 @@ fun ReaderScreen(
                                                 InfoLine(label = stringResource(R.string.reader_label_batch),   value = d.batch, style = MaterialTheme.typography.bodySmall, inline = true)
                                             readerCrealityMaterial?.let { mat ->
                                                 if (mat.minTemp > 0 || mat.maxTemp > 0)
-                                                    InfoLine(label = stringResource(R.string.reader_label_print_temp), value = "${mat.minTemp}–${mat.maxTemp} °C", style = MaterialTheme.typography.bodySmall, inline = true)
+                                                    InfoLine(label = stringResource(R.string.reader_label_print_temp), value = stringResource(R.string.creality_min_max_temp, mat.minTemp, mat.maxTemp), style = MaterialTheme.typography.bodySmall, inline = true)
                                                 if (mat.diameter.isNotBlank())
-                                                    InfoLine(label = stringResource(R.string.reader_label_diameter), value = "${mat.diameter} mm", style = MaterialTheme.typography.bodySmall, inline = true)
+                                                    InfoLine(label = stringResource(R.string.reader_label_diameter), value = crealityDiameterLabel(mat.diameter), style = MaterialTheme.typography.bodySmall, inline = true)
                                             }
                                         } else {
                                             Text(
@@ -898,13 +868,13 @@ fun ReaderScreen(
                                                 append(colors.joinToString(" ") { "#%06X".format(it) })
                                             }
                                             InfoLine(label = stringResource(R.string.reader_label_color),     value = colorHexStr, style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_diameter),     value = if (d.diameter > 0) "${"%.2f".format(d.diameter / 100.0)} mm" else "-", style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_weight),     value = if (d.weight > 0) "${d.weight} g" else "-", style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_print_temp), value = if (d.hotendMinTemp > 0) "${d.hotendMinTemp}–${d.hotendMaxTemp} °C" else "-", style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_bed_temp), value = if (d.bedTemp > 0) "${d.bedTemp} °C" else "-", style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_drying),     value = if (d.dryingTemp > 0) "${d.dryingTemp} °C / ${d.dryingTime} h" else "-", style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_diameter),     value = if (d.diameter > 0) stringResource(R.string.reader_diameter_value, d.diameter / 100.0) else "-", style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_weight),     value = if (d.weight > 0) stringResource(R.string.data_remaining_grams_format, d.weight) else "-", style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_print_temp), value = if (d.hotendMinTemp > 0) stringResource(R.string.creality_min_max_temp, d.hotendMinTemp, d.hotendMaxTemp) else "-", style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_bed_temp), value = if (d.bedTemp > 0) stringResource(R.string.reader_temperature_value, d.bedTemp) else "-", style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_drying),     value = if (d.dryingTemp > 0) stringResource(R.string.reader_drying_value, d.dryingTemp, d.dryingTime) else "-", style = MaterialTheme.typography.bodySmall, inline = true)
                                             InfoLine(label = stringResource(R.string.reader_label_mfdate), value = d.mfDate, style = MaterialTheme.typography.bodySmall, inline = true)
-                                            InfoLine(label = stringResource(R.string.reader_label_official), value = if (d.isOfficial) "✓" else "✗", style = MaterialTheme.typography.bodySmall, inline = true)
+                                            InfoLine(label = stringResource(R.string.reader_label_official), value = stringResource(if (d.isOfficial) R.string.cloud_yes else R.string.cloud_no), style = MaterialTheme.typography.bodySmall, inline = true)
                                             InfoLine(label = stringResource(R.string.reader_label_card_uid),  value = d.uidHex, style = MaterialTheme.typography.bodySmall, inline = true)
                                         } else {
                                             Text(
@@ -1096,7 +1066,8 @@ private fun QuantityButtonGroup(
                 .fillMaxHeight()
                 .clip(leftShape)
                 .background(leftBg, shape = leftShape)
-                .clickable(enabled = enabled, onClick = onDecrease),
+                .localizedDescription(R.string.weight_decrease_gram)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onDecrease),
             contentAlignment = Alignment.Center
         ) {
             Text(text = "-", fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1139,6 +1110,7 @@ private fun QuantityButtonGroup(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
+                        .localizedDescription(R.string.inventory_remaining_grams_label)
                         .padding(start = 6.dp, end = 28.dp)
                 )
                 Text(
@@ -1161,7 +1133,8 @@ private fun QuantityButtonGroup(
                 .fillMaxHeight()
                 .clip(rightShape)
                 .background(rightBg, shape = rightShape)
-                .clickable(enabled = enabled, onClick = onIncrease),
+                .localizedDescription(R.string.weight_increase_gram)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onIncrease),
             contentAlignment = Alignment.Center
         ) {
             Text(text = "+", fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1186,7 +1159,7 @@ private fun ModernReaderScreen(
     readerCrealityMaterial: CrealityMaterial?,
     readerSnapmakerTagData: SnapmakerTagData?,
     readerBrandStatus: String,
-    onReportAnomaly: ((cardUid: String) -> Unit)?,
+    onReportAnomaly: (suspend (cardUid: String) -> Boolean)?,
     modifier: Modifier = Modifier
 ) {
     val displayStatus = if (readerBrand == ReaderBrand.BAMBU) state.status else readerBrandStatus
@@ -1194,11 +1167,7 @@ private fun ModernReaderScreen(
     val trayUidAvailable = state.trayUidHex.isNotBlank()
     val totalWeight = state.totalWeightGrams
     val hasWeight = totalWeight > 0
-    val initialGrams = when {
-        state.remainingGrams > 0 -> state.remainingGrams
-        hasWeight -> (totalWeight * state.remainingPercent / 100f).roundToInt()
-        else -> 0
-    }.coerceAtLeast(0)
+    val initialGrams = state.currentGrams()
     var gramsText by remember(state.trayUidHex, state.remainingPercent, state.remainingGrams, totalWeight) {
         mutableStateOf(if (initialGrams > 0) initialGrams.toString() else "")
     }
@@ -1208,9 +1177,8 @@ private fun ModernReaderScreen(
     } else {
         state.remainingPercent
     }
-    var showOutboundConfirm by remember(state.trayUidHex) { mutableStateOf(false) }
-    var showAnomalyConfirm by remember { mutableStateOf(false) }
-    var anomalyReportResult by remember { mutableStateOf("") }
+    var showOutboundConfirm by remember(state.trayUidHex, readerBrand) { mutableStateOf(false) }
+    var showAnomalyConfirm by remember(state.uidHex, readerBrand) { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -1235,7 +1203,7 @@ private fun ModernReaderScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     ModernDot(
-                        color = if (statusText.contains("成功") || statusText.contains("success", ignoreCase = true)) {
+                        color = if (statusText == stringResource(R.string.status_read_success)) {
                             ModernWorkbenchTokens.Success
                         } else {
                             MaterialTheme.colorScheme.primary
@@ -1264,7 +1232,7 @@ private fun ModernReaderScreen(
                     ) {
                         Icon(
                             imageVector = if (voiceEnabled) AppIcons.VolumeUp else AppIcons.VolumeOff,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.reader_voice_toggle),
                             modifier = Modifier.size(15.dp),
                             tint = if (voiceEnabled) MaterialTheme.colorScheme.primary else ModernWorkbenchTokens.Muted
                         )
@@ -1347,7 +1315,7 @@ private fun ModernReaderScreen(
                                     border = androidx.compose.foundation.BorderStroke(1.dp, ModernWorkbenchTokens.Line)
                                 ) {
                                     Text(
-                                        text = "${stringResource(R.string.reader_label_card_uid)}: ${state.uidHex}",
+                                        text = stringResource(R.string.reader_card_uid_value, state.uidHex),
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                         color = ModernWorkbenchTokens.Muted,
                                         style = MaterialTheme.typography.labelMedium,
@@ -1371,7 +1339,7 @@ private fun ModernReaderScreen(
                         ModernDivider()
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         var barWidthPx by remember { mutableStateOf(0f) }
-                        var isDragging by remember { mutableStateOf(false) }
+                        var isDragging by remember(state.trayUidHex) { mutableStateOf(false) }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1385,14 +1353,14 @@ private fun ModernReaderScreen(
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                     Text(
-                                        text = String.format("%.1f%%", percentValue),
+                                        text = stringResource(R.string.format_percent_decimal, percentValue),
                                         color = MaterialTheme.colorScheme.primary,
                                         style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
-                                    text = if (hasWeight) "$gramsInt${stringResource(R.string.unit_grams)} / ${totalWeight}${stringResource(R.string.unit_grams)}" else "-",
+                                    text = if (hasWeight) stringResource(R.string.cloud_filament_weight, gramsInt, totalWeight) else "-",
                                     color = ModernWorkbenchTokens.Muted,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -1403,24 +1371,34 @@ private fun ModernReaderScreen(
                                     .fillMaxWidth()
                                     .height(maxOf(thumbSizeDp, 8.dp))
                                     .onSizeChanged { barWidthPx = it.width.toFloat() }
-                                    .pointerInput(trayUidAvailable, hasWeight, totalWeight, barWidthPx) {
-                                        if (!trayUidAvailable || !hasWeight || totalWeight <= 0 || barWidthPx == 0f) return@pointerInput
+                                    .pointerInput(state.trayUidHex, state.remainingPercent, state.remainingGrams, totalWeight, barWidthPx) {
+                                        if (!trayUidAvailable || !hasWeight || barWidthPx <= 0f) return@pointerInput
                                         awaitEachGesture {
                                             val down = awaitFirstDown()
+                                            val previous = gramsText
+                                            var committed = false
                                             isDragging = true
-                                            val applyX = { x: Float ->
-                                                val clamped = x.coerceIn(0f, barWidthPx)
-                                                val newGrams = (clamped / barWidthPx * totalWeight).roundToInt().coerceIn(0, totalWeight)
-                                                gramsText = newGrams.toString()
-                                                onRemainingChange(state.trayUidHex, newGrams * 100f / totalWeight, newGrams)
+                                            try {
+                                                var x = down.position.x
+                                                while (true) {
+                                                    val grams = (x.coerceIn(0f, barWidthPx) / barWidthPx * totalWeight)
+                                                        .roundToInt().coerceIn(0, totalWeight)
+                                                    gramsText = grams.toString()
+                                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (change.isConsumed) break
+                                                    if (!change.pressed) {
+                                                        // Commit once on release rather than for every pointer event.
+                                                        committed = true
+                                                        onRemainingChange(state.trayUidHex, grams * 100f / totalWeight, grams)
+                                                        break
+                                                    }
+                                                    change.consume()
+                                                    x = change.position.x
+                                                }
+                                            } finally {
+                                                if (!committed) gramsText = previous
+                                                isDragging = false
                                             }
-                                            applyX(down.position.x)
-                                            do {
-                                                val event = awaitPointerEvent()
-                                                val ch = event.changes.firstOrNull() ?: break
-                                                if (ch.pressed) { ch.consume(); applyX(ch.position.x) }
-                                            } while (event.changes.any { it.pressed })
-                                            isDragging = false
                                         }
                                     }
                             ) {
@@ -1510,8 +1488,15 @@ private fun ModernReaderScreen(
                 }
             }
 
+            if (readerBrand == ReaderBrand.BAMBU && showRecoveryAction) {
+                NeuButton(
+                    text = stringResource(R.string.reader_recovery),
+                    onClick = onAttemptRecovery,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             ModernInfoList(
-                onReportAnomaly = if (onReportAnomaly != null && state.uidHex.isNotBlank()) {
+                onReportAnomaly = if (readerBrand == ReaderBrand.BAMBU && onReportAnomaly != null && state.uidHex.isNotBlank()) {
                     { showAnomalyConfirm = true }
                 } else null,
                 rows = when (readerBrand) {
@@ -1521,26 +1506,26 @@ private fun ModernReaderScreen(
                             ?.ifBlank { null }
                             ?: "-"
                         add(stringResource(R.string.reader_label_color) to colorHex)
-                        add(stringResource(R.string.reader_label_weight) to if (state.totalWeightGrams > 0) "${state.totalWeightGrams} ${stringResource(R.string.unit_grams)}" else "-")
+                        add(stringResource(R.string.reader_label_weight) to if (state.totalWeightGrams > 0) stringResource(R.string.data_remaining_grams_format, state.totalWeightGrams) else "-")
                         state.secondaryFields.take(8).forEach { add(it.label to it.value) }
                     }
                     ReaderBrand.CREALITY -> buildList {
                         val d = readerCrealityTagData
                         add(stringResource(R.string.reader_label_material_id) to (d?.materialId ?: "-"))
                         add(stringResource(R.string.reader_label_color) to (d?.colorHex?.let { "#$it" } ?: "-"))
-                        add(stringResource(R.string.reader_label_weight) to (d?.weight ?: "-"))
+                        add(stringResource(R.string.reader_label_weight) to (d?.let { crealityWeightLabel(it.weight) } ?: "-"))
                         readerCrealityMaterial?.let {
-                            add(stringResource(R.string.reader_label_print_temp) to "${it.minTemp}-${it.maxTemp} °C")
-                            add(stringResource(R.string.reader_label_diameter) to "${it.diameter} mm")
+                            add(stringResource(R.string.reader_label_print_temp) to stringResource(R.string.creality_min_max_temp, it.minTemp, it.maxTemp))
+                            add(stringResource(R.string.reader_label_diameter) to crealityDiameterLabel(it.diameter))
                         }
                     }
                     ReaderBrand.SNAPMAKER -> buildList {
                         val d = readerSnapmakerTagData
                         add(stringResource(R.string.reader_label_brand) to (d?.vendor ?: "-"))
-                        add(stringResource(R.string.reader_label_weight) to (d?.weight?.takeIf { it > 0 }?.let { "$it g" } ?: "-"))
-                        add(stringResource(R.string.reader_label_diameter) to (d?.diameter?.takeIf { it > 0 }?.let { "%.2f mm".format(it / 100.0) } ?: "-"))
-                        add(stringResource(R.string.reader_label_print_temp) to (d?.hotendMinTemp?.takeIf { it > 0 }?.let { "$it-${d.hotendMaxTemp} °C" } ?: "-"))
-                        add(stringResource(R.string.reader_label_bed_temp) to (d?.bedTemp?.takeIf { it > 0 }?.let { "$it °C" } ?: "-"))
+                        add(stringResource(R.string.reader_label_weight) to (d?.weight?.takeIf { it > 0 }?.let { stringResource(R.string.data_remaining_grams_format, it) } ?: "-"))
+                        add(stringResource(R.string.reader_label_diameter) to (d?.diameter?.takeIf { it > 0 }?.let { stringResource(R.string.reader_diameter_value, it / 100.0) } ?: "-"))
+                        add(stringResource(R.string.reader_label_print_temp) to (d?.hotendMinTemp?.takeIf { it > 0 }?.let { stringResource(R.string.creality_min_max_temp, it, d.hotendMaxTemp) } ?: "-"))
+                        add(stringResource(R.string.reader_label_bed_temp) to (d?.bedTemp?.takeIf { it > 0 }?.let { stringResource(R.string.reader_temperature_value, it) } ?: "-"))
                     }
                 }
             )
@@ -1568,34 +1553,95 @@ private fun ModernReaderScreen(
         )
     }
     if (showAnomalyConfirm && onReportAnomaly != null) {
-        val reportSuccessText = stringResource(R.string.anomaly_report_success)
-        AppAlertDialog(
-            onDismissRequest = { showAnomalyConfirm = false },
-            title = { Text(stringResource(R.string.anomaly_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.anomaly_dialog_message))
-                    if (anomalyReportResult.isNotBlank()) {
-                        Text(anomalyReportResult, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onReportAnomaly(state.uidHex)
-                        anomalyReportResult = reportSuccessText
-                        showAnomalyConfirm = false
-                    }
-                ) { Text(stringResource(R.string.anomaly_dialog_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAnomalyConfirm = false }) {
-                    Text(stringResource(R.string.anomaly_dialog_cancel))
-                }
-            }
-        )
+        AnomalyReportDialog(state.uidHex, onReportAnomaly) { showAnomalyConfirm = false }
     }
+}
+
+private fun NfcUiState.currentGrams(): Int = when {
+    totalWeightGrams <= 0 -> 0
+    remainingGrams > 0 -> remainingGrams.coerceAtMost(totalWeightGrams)
+    remainingPercent.isFinite() -> (totalWeightGrams * remainingPercent.coerceIn(0f, 100f) / 100f).roundToInt()
+    else -> 0
+}
+
+private class PendingReaderEdit(private val scope: CoroutineScope) {
+    private var job: Job? = null
+    private var save: (() -> Unit)? = null
+
+    fun schedule(action: () -> Unit) {
+        cancel()
+        save = action
+        job = scope.launch {
+            delay(500)
+            save = null
+            action()
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        save = null
+    }
+
+    fun flush() {
+        val action = save
+        cancel()
+        action?.invoke()
+    }
+}
+
+@Composable
+private fun rememberReaderEdit(trayUid: String): PendingReaderEdit {
+    val scope = rememberCoroutineScope()
+    val edit = remember(trayUid) { PendingReaderEdit(scope) }
+    DisposableEffect(edit) {
+        onDispose { edit.flush() }
+    }
+    return edit
+}
+
+@Composable
+private fun AnomalyReportDialog(
+    uid: String,
+    report: suspend (String) -> Boolean,
+    dismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sending by remember(uid) { mutableStateOf(false) }
+    AppAlertDialog(
+        onDismissRequest = { if (!sending) dismiss() },
+        title = { Text(stringResource(R.string.anomaly_dialog_title)) },
+        text = { Text(stringResource(R.string.anomaly_dialog_message)) },
+        confirmButton = {
+            TextButton(
+                enabled = !sending,
+                onClick = {
+                    sending = true
+                    scope.launch {
+                        val success = try {
+                            report(uid)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
+                        val result = if (success) R.string.anomaly_report_success else R.string.anomaly_report_fail
+                        Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
+                        dismiss()
+                    }
+                }
+            ) {
+                if (sending) AppCircularProgressIndicator(modifier = Modifier.size(18.dp))
+                else Text(stringResource(R.string.anomaly_dialog_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss, enabled = !sending) {
+                Text(stringResource(R.string.anomaly_dialog_cancel))
+            }
+        }
+    )
 }
 
 @Composable
@@ -1702,7 +1748,7 @@ private fun ModernInfoList(
                             tint = Color(0xFFD32F2F)
                         )
                         Text(
-                            text = stringResource(R.string.reader_anomaly_report_btn).replace("\n", ""),
+                            text = stringResource(R.string.anomaly_report_button),
                             color = Color(0xFFD32F2F),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
@@ -1787,11 +1833,11 @@ private fun PreviewReaderScreen() {
     BambuRfidReaderTheme {
         ReaderScreen(
             state = NfcUiState(
-                status = "Read success",
-                displayType = "Support For PLA-PETG",
-                displayColorName = "Orange",
+                status = stringResource(R.string.status_read_success),
+                displayType = "PLA",
+                displayColorName = stringResource(R.string.palette_orange),
                 displayColorCode = "10300",
-                displayColorType = "单色",
+                displayColorType = stringResource(R.string.color_type_single),
                 displayColors = listOf("#FF6A13FF"),
                 trayUidHex = "AABBCCDDEEFF00112233445566778899",
                 remainingPercent = 75.0f,

@@ -2,6 +2,7 @@ package com.m0h31h31.bamburfidreader.nfc
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.nfc.NdefMessage
@@ -12,6 +13,7 @@ import android.widget.Toast
 import androidx.core.content.IntentCompat
 import com.m0h31h31.bamburfidreader.BuildConfig
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.withAppLanguage
 import java.net.URI
 import java.net.URISyntaxException
 import java.nio.charset.CharacterCodingException
@@ -62,6 +64,10 @@ internal fun readNdefDeepLink(message: NdefMessage): String? {
 }
 
 class DeepLinkTagActivity : Activity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withAppLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {

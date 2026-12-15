@@ -7,7 +7,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.m0h31h31.bamburfidreader.model.CrealityMaterial
 import com.m0h31h31.bamburfidreader.model.InventoryItem
 import com.m0h31h31.bamburfidreader.model.ShareTagDbMeta
-import com.m0h31h31.bamburfidreader.model.ShareTagDbRow
+import com.m0h31h31.bamburfidreader.model.ShareTagItem
+import com.m0h31h31.bamburfidreader.model.SnapmakerShareTagItem
 import org.json.JSONObject
 
 internal const val FILAMENT_DB_NAME = "filaments.db"
@@ -31,6 +32,12 @@ internal const val COST_CONFIG_TABLE = "cost_config"
 class FilamentDbHelper(val context: Context) :
     SQLiteOpenHelper(context, FILAMENT_DB_NAME, null, FILAMENT_DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
+        createTables(db)
+        // SQLiteOpenHelper is already opening the database. Use its handle, never reopen it here.
+        if (db.version == 0) syncFilamentDatabase(context, this, db, firstInstall = true)
+    }
+
+    internal fun createTables(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE IF NOT EXISTS $CREALITY_MATERIAL_TABLE (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -290,16 +297,25 @@ class FilamentDbHelper(val context: Context) :
                     remaining_grams INTEGER,
                     total_weight_grams INTEGER,
                     filament_id INTEGER,
+                    material_id TEXT,
+                    material_type TEXT,
+                    color_name TEXT,
+                    color_code TEXT,
+                    color_type TEXT,
+                    color_values TEXT,
                     FOREIGN KEY (filament_id) REFERENCES $FILAMENT_TABLE(id)
                 )
                 """.trimIndent()
             )
-            // 这里需要处理数据迁移，将旧表中的数据迁移到新表
-            // 由于我们需要通过fila_id和color_code关联到filament表的id，这里需要使用临时方案
-            // 实际应用中，可能需要更复杂的数据迁移逻辑
+            // 旧版库存没有 v11 才新增的总克重。只复制源表已存在的字段。
+            val sourceColumns = db.rawQuery("SELECT * FROM $TRAY_UID_TABLE LIMIT 0", null)
+                .use { it.columnNames.toSet() }
+            val columns = listOf(
+                "tray_uid", "remaining_percent", "remaining_grams", "total_weight_grams",
+                "material_id", "material_type", "color_name", "color_code", "color_type", "color_values"
+            ).filter { it in sourceColumns }.joinToString(", ")
             db.execSQL(
-                "INSERT INTO \"$tempInventoryTable\" (tray_uid, remaining_percent, remaining_grams, total_weight_grams) " +
-                "SELECT tray_uid, remaining_percent, remaining_grams, total_weight_grams FROM \"$TRAY_UID_TABLE\""
+                "INSERT INTO $tempInventoryTable ($columns) SELECT $columns FROM $TRAY_UID_TABLE"
             )
             db.execSQL("DROP TABLE IF EXISTS \"$TRAY_UID_TABLE\"")
             db.execSQL("ALTER TABLE \"$tempInventoryTable\" RENAME TO \"$TRAY_UID_TABLE\"")
@@ -696,37 +712,51 @@ class FilamentDbHelper(val context: Context) :
         return result
     }
 
-    fun getAllShareTagRows(db: SQLiteDatabase): List<ShareTagDbRow> {
-        val result = mutableListOf<ShareTagDbRow>()
+    fun getShareTagItems(db: SQLiteDatabase): List<ShareTagItem> {
         val cursor = db.query(
             SHARE_TAGS_TABLE,
-            arrayOf("id", "file_uid", "tray_uid", "material_id", "material_type", "material_detailed_type", "color_uid", "fila_color_code", "color_name", "color_name_en", "color_type", "color_values", "raw_data", "copy_count", "verified", "production_date"),
-            null, null, null, null,
+            arrayOf("id", "file_uid", "tray_uid", "material_id", "material_type", "material_detailed_type", "color_uid", "fila_color_code", "color_name", "color_name_en", "color_type", "color_values", "copy_count", "verified", "production_date"),
+            "raw_data IS NOT NULL", null, null, null,
             "material_type ASC, color_uid ASC, file_uid ASC"
         )
-        cursor.use {
+        return cursor.use {
+            val result = ArrayList<ShareTagItem>(it.count)
             while (it.moveToNext()) {
-                result.add(ShareTagDbRow(
-                    id = it.getLong(0),
-                    fileUid = it.getString(1) ?: "",
-                    trayUid = it.getString(2),
-                    materialId = it.getString(3),
-                    materialType = it.getString(4),
-                    materialDetailedType = it.getString(5),
-                    colorUid = it.getString(6),
-                    filaColorCode = it.getString(7),
-                    colorName = it.getString(8),
-                    colorNameEn = it.getString(9),
-                    colorType = it.getString(10),
-                    colorValues = it.getString(11),
-                    rawData = it.getString(12),
-                    copyCount = it.getInt(13),
-                    verified = it.getInt(14) != 0,
-                    productionDate = it.getString(15)
+                val fileUid = it.getString(1).orEmpty()
+                result.add(ShareTagItem(
+                    dbId = it.getLong(0),
+                    relativePath = fileUid.lowercase(java.util.Locale.US),
+                    fileName = "$fileUid.txt",
+                    sourceUid = fileUid,
+                    trayUid = it.getString(2).orEmpty(),
+                    materialId = it.getString(3).orEmpty(),
+                    materialType = it.getString(4).orEmpty(),
+                    materialDetailedType = it.getString(5).orEmpty(),
+                    colorUid = it.getString(6).orEmpty(),
+                    filaColorCode = it.getString(7).orEmpty(),
+                    colorName = it.getString(8).orEmpty(),
+                    colorNameEn = it.getString(9).orEmpty(),
+                    colorType = it.getString(10).orEmpty(),
+                    colorValues = it.getString(11)?.split(",")?.filter { color -> color.isNotBlank() }.orEmpty(),
+                    copyCount = it.getInt(12),
+                    verified = it.getInt(13) != 0,
+                    productionDate = it.getString(14).orEmpty()
                 ))
             }
+            result
         }
-        return result
+    }
+
+    // Check both keys so an obsolete selection cannot resolve to a replacement row.
+    fun getShareTagRawData(db: SQLiteDatabase, id: Long, uid: String, snapmaker: Boolean): String? {
+        val table = if (snapmaker) SNAPMAKER_SHARE_TAGS_TABLE else SHARE_TAGS_TABLE
+        val uidColumn = if (snapmaker) "uid" else "file_uid"
+        return db.query(
+            table, arrayOf("raw_data"), "id = ? AND $uidColumn = ?", arrayOf(id.toString(), uid),
+            null, null, null
+        ).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
     }
 
     fun updateShareTagRawData(db: SQLiteDatabase, fileUid: String, rawData: String) {
@@ -784,20 +814,6 @@ class FilamentDbHelper(val context: Context) :
 
     // --- snapmaker_share_tags 相关方法 ---
 
-    data class SnapmakerShareTagRow(
-        val id: Long,
-        val uid: String,
-        val vendor: String?,
-        val manufacturer: String?,
-        val mainType: Int,
-        val diameter: Int,
-        val weight: Int,
-        val rgb1: Int,
-        val mfDate: String?,
-        val rawData: String?,
-        val copyCount: Int
-    )
-
     fun insertSnapmakerShareTag(
         db: SQLiteDatabase,
         uid: String,
@@ -824,38 +840,47 @@ class FilamentDbHelper(val context: Context) :
         return db.insertWithOnConflict(SNAPMAKER_SHARE_TAGS_TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
-    fun getAllSnapmakerShareTagRows(db: SQLiteDatabase): List<SnapmakerShareTagRow> {
-        val result = mutableListOf<SnapmakerShareTagRow>()
+    fun getSnapmakerShareTagItems(db: SQLiteDatabase): List<SnapmakerShareTagItem> {
         val cursor = db.query(
             SNAPMAKER_SHARE_TAGS_TABLE,
             arrayOf("id", "uid", "vendor", "manufacturer", "main_type", "diameter", "weight", "rgb1", "mf_date", "raw_data", "copy_count"),
-            null, null, null, null,
-            "vendor ASC, uid ASC"
+            "raw_data IS NOT NULL", null, null, null, null
         )
-        cursor.use {
+        val items = cursor.use {
+            val result = ArrayList<SnapmakerShareTagItem>(it.count)
             while (it.moveToNext()) {
-                result.add(SnapmakerShareTagRow(
-                    id = it.getLong(0),
-                    uid = it.getString(1) ?: "",
-                    vendor = it.getString(2),
-                    manufacturer = it.getString(3),
+                val subType = TagDump.snapmakerSubType(it.getString(9) ?: continue) ?: continue
+                result.add(SnapmakerShareTagItem(
+                    dbId = it.getLong(0),
+                    uid = it.getString(1).orEmpty(),
+                    vendor = it.getString(2).orEmpty(),
+                    manufacturer = it.getString(3).orEmpty(),
                     mainType = it.getInt(4),
+                    subType = subType,
                     diameter = it.getInt(5),
                     weight = it.getInt(6),
                     rgb1 = it.getInt(7),
-                    mfDate = it.getString(8),
-                    rawData = it.getString(9),
+                    mfDate = it.getString(8).orEmpty(),
                     copyCount = it.getInt(10)
                 ))
             }
+            result
         }
-        return result
+        // Sort compact display items so SQLite never sorts the full dumps.
+        items.sortWith(compareBy({ it.vendor }, { it.uid }))
+        return items
     }
 
-    fun getAllSnapmakerShareTagUids(db: SQLiteDatabase): List<String> {
-        val result = mutableListOf<String>()
-        val cursor = db.query(SNAPMAKER_SHARE_TAGS_TABLE, arrayOf("uid"), null, null, null, null, null)
-        cursor.use { while (it.moveToNext()) { result.add(it.getString(0) ?: "") } }
+    // Import and disk migration only need identifiers, never the full raw_data column.
+    fun getShareTagUids(db: SQLiteDatabase, snapmaker: Boolean = false): MutableSet<String> {
+        val table = if (snapmaker) SNAPMAKER_SHARE_TAGS_TABLE else SHARE_TAGS_TABLE
+        val column = if (snapmaker) "uid" else "file_uid"
+        val result = HashSet<String>()
+        db.query(table, arrayOf(column), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                cursor.getString(0)?.let { result.add(it.uppercase()) }
+            }
+        }
         return result
     }
 
@@ -1185,7 +1210,9 @@ class FilamentDbHelper(val context: Context) :
                 remaining_grams,
                 original_material,
                 notes,
-                production_date
+                production_date,
+                material_id,
+                total_weight_grams
             FROM
                 "$TRAY_UID_TABLE"
             ${if (selection != null) "WHERE $selection" else ""}
@@ -1203,6 +1230,8 @@ class FilamentDbHelper(val context: Context) :
                 results.add(
                     InventoryItem(
                         trayUid = it.getString(0).orEmpty(),
+                        materialId = it.getString(14).orEmpty(),
+                        totalWeightGrams = if (it.isNull(15)) null else it.getInt(15),
                         materialType = it.getString(1).orEmpty(),
                         materialDetailedType = it.getString(2).orEmpty(),
                         colorName = it.getString(3).orEmpty(),
@@ -1226,56 +1255,20 @@ class FilamentDbHelper(val context: Context) :
     /**
      * 获取filament_inventory库的全部数据，用于数据页面显示
      */
-    fun getAllInventory(db: SQLiteDatabase): List<InventoryItem> {
-        val sql = """
-            SELECT
-                tray_uid,
-                material_type,
-                material_detailed_type,
-                color_name,
-                color_name_en,
-                fila_color_code,
-                color_code,
-                color_type,
-                color_values,
-                remaining_percent,
-                remaining_grams,
-                original_material,
-                notes,
-                production_date
-            FROM
-                "$TRAY_UID_TABLE"
-            ORDER BY
-                tray_uid ASC
-        """.trimIndent()
-        val cursor = db.rawQuery(sql, null)
-        cursor.use {
-            val results = ArrayList<InventoryItem>()
-            while (it.moveToNext()) {
-                val colorValues = it.getString(8).orEmpty()
-                    .split(",")
-                    .map { value -> value.trim() }
-                    .filter { value -> value.isNotBlank() }
-                results.add(
-                    InventoryItem(
-                        trayUid = it.getString(0).orEmpty(),
-                        materialType = it.getString(1).orEmpty(),
-                        materialDetailedType = it.getString(2).orEmpty(),
-                        colorName = it.getString(3).orEmpty(),
-                        colorNameEn = it.getString(4).orEmpty(),
-                        filaColorCode = it.getString(5).orEmpty(),
-                        colorCode = it.getString(6).orEmpty(),
-                        colorType = it.getString(7).orEmpty(),
-                        colorValues = colorValues,
-                        remainingPercent = it.getFloat(9),
-                        remainingGrams = if (!it.isNull(10)) it.getInt(10) else null,
-                        productionDate = it.getString(13).orEmpty(),
-                        originalMaterial = it.getString(11).orEmpty(),
-                        notes = it.getString(12).orEmpty()
-                    )
-                )
+    fun getAllInventory(db: SQLiteDatabase): List<InventoryItem> = queryInventory(db, "")
+
+    /** An edit must neither recreate a deleted tray nor undo a concurrent cloud weight sync. */
+    fun updateInventoryItem(db: SQLiteDatabase, before: InventoryItem, after: InventoryItem) {
+        val values = ContentValues().apply {
+            if (after.remainingGrams != before.remainingGrams) {
+                put("remaining_grams", after.remainingGrams)
+                put("remaining_percent", Math.round(after.remainingPercent * 10) / 10f)
             }
-            return results
+            if (after.originalMaterial != before.originalMaterial) put("original_material", after.originalMaterial)
+            if (after.notes != before.notes) put("notes", after.notes)
+        }
+        if (values.size() > 0) {
+            check(db.update(TRAY_UID_TABLE, values, "tray_uid = ?", arrayOf(before.trayUid)) == 1)
         }
     }
 

@@ -28,18 +28,23 @@ object LogCollector {
 
     fun append(context: Context?, level: String, message: String) {
         val targetContext = context ?: appContext ?: return
-        val baseDir = targetContext.getExternalFilesDir(null) ?: targetContext.filesDir
-        val logDir = File(baseDir, LOG_DIR_NAME)
-        if (!logDir.exists()) {
-            logDir.mkdirs()
-        }
-        val line = "${formatter.format(Date())} [$level] $message\n"
-        synchronized(lock) {
-            File(logDir, LOG_FILE_NAME).appendText(line, Charsets.UTF_8)
+        try {
+            synchronized(lock) {
+                val baseDir = targetContext.getExternalFilesDir(null) ?: targetContext.filesDir
+                val dir = File(baseDir, LOG_DIR_NAME)
+                if (!dir.isDirectory) dir.mkdirs()
+                // SimpleDateFormat is shared by NFC callbacks, the UI and network workers.
+                val line = "${formatter.format(Date())} [$level] $message\n"
+                File(dir, LOG_FILE_NAME).appendText(line, Charsets.UTF_8)
+            }
+        } catch (e: Exception) {
+            // Never turn a full/unmounted log volume into a failed NFC or database operation.
+            Log.w(LOG_TAG, "Unable to append diagnostics", e)
         }
     }
 
-    fun packageLogs(context: Context): String {
+    @Synchronized
+    fun packageLogs(context: Context, automatic: Boolean = false): String {
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
         val logDir = File(baseDir, LOG_DIR_NAME)
         if (!logDir.exists()) {
@@ -49,11 +54,12 @@ object LogCollector {
         if (logFiles.isEmpty()) {
             return context.getString(R.string.log_none_to_pack)
         }
-        val archiveName =
+        val archiveName = if (automatic) "logs_latest.zip" else
             "logs_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.zip"
         val archive = File(baseDir, archiveName)
+        val tmp = File(baseDir, "$archiveName.tmp")
         return try {
-            ZipOutputStream(archive.outputStream().buffered()).use { zip ->
+            ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
                 logFiles.forEach { file ->
                     FileInputStream(file).use { input ->
                         zip.putNextEntry(ZipEntry("${LOG_DIR_NAME}/${file.name}"))
@@ -62,10 +68,13 @@ object LogCollector {
                     }
                 }
             }
+            check(tmp.renameTo(archive))
             context.getString(R.string.log_packed_format, archive.absolutePath)
         } catch (e: Exception) {
             logDebug("Log packaging failed: ${e.message}")
             context.getString(R.string.log_pack_failed)
+        } finally {
+            tmp.delete()
         }
     }
 }

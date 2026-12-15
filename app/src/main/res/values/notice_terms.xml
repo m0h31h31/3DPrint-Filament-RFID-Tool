@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Traditional-to-Taiwan vocabulary for legacy server notices, after character conversion. -->
+    <string-array name="traditional_notice_terms" translatable="false">
+        <item>應用程序|應用程式</item>
+        <item>本程序|本程式</item>
+        <item>程序默認|程式預設</item>
+        <item>程序開源|程式採用開放原始碼</item>
+        <item>默認|預設</item>
+        <item>標簽|標籤</item>
+        <item>共享|分享</item>
+        <item>開啓|開啟</item>
+        <item>在線下載|線上下載</item>
+        <item>標籤包|標籤套件</item>
+        <item>標籤數據|標籤資料</item>
+        <item>軟件|軟體</item>
+        <item>點擊|點選</item>
+        <item>圖標|圖示</item>
+        <item>咸魚|閒魚</item>
+        <item>鹹魚|閒魚</item>
+        <item>重復|重複</item>
+        <item>聯繫管理員|聯絡管理員</item>
+        <item>配置頁|設定頁面</item>
+        <item>打印機|印表機</item>
+        <item>3D打印|3D 列印</item>
+    </string-array>
+</resources>

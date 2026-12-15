@@ -17,7 +17,8 @@
                 "hu": "Narancssárga",
                 "zh": "橙色",
                 "nl": "Oranje",
-                "es": "Naranja"
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A0",
             "fila_color": [
@@ -41,7 +42,8 @@
                 "hu": "Sütőtök",
                 "zh": "南瓜橙",
                 "nl": "Pompoenoranje",
-                "es": "Naranja calabaza"
+                "es": "Naranja calabaza",
+                "zh-TW": "南瓜橙"
             },
             "color_code": "A1",
             "fila_color": [
@@ -65,7 +67,8 @@
                 "hu": "Kékesszürke",
                 "zh": "蓝灰",
                 "nl": "Blauwgrijs",
-                "es": "Gris azulado"
+                "es": "Gris azulado",
+                "zh-TW": "藍灰"
             },
             "color_code": "B1",
             "fila_color": [
@@ -89,7 +92,8 @@
                 "hu": "Kobaltkék",
                 "zh": "钴蓝色",
                 "nl": "Kobaltblauw",
-                "es": "Azul cobalto"
+                "es": "Azul cobalto",
+                "zh-TW": "鈷藍色"
             },
             "color_code": "B3",
             "fila_color": [
@@ -113,7 +117,8 @@
                 "hu": "Türkiz",
                 "zh": "松石绿",
                 "nl": "Turkoois",
-                "es": "Turquesa"
+                "es": "Turquesa",
+                "zh-TW": "綠松石色"
             },
             "color_code": "B5",
             "fila_color": [
@@ -137,7 +142,8 @@
                 "hu": "Cián",
                 "zh": "青色",
                 "nl": "Cyaan",
-                "es": "Cian"
+                "es": "Cian",
+                "zh-TW": "青色"
             },
             "color_code": "B8",
             "fila_color": [
@@ -161,7 +167,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B9",
             "fila_color": [
@@ -185,7 +192,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -209,7 +217,8 @@
                 "hu": "Ezüst",
                 "zh": "银色",
                 "nl": "Zilver",
-                "es": "Plateado"
+                "es": "Plateado",
+                "zh-TW": "銀色"
             },
             "color_code": "D1",
             "fila_color": [
@@ -233,7 +242,8 @@
                 "hu": "Világosszürke",
                 "zh": "浅灰",
                 "nl": "Lichtgrijs",
-                "es": "Gris claro"
+                "es": "Gris claro",
+                "zh-TW": "淺灰"
             },
             "color_code": "D2",
             "fila_color": [
@@ -257,7 +267,8 @@
                 "hu": "Sötétszürke",
                 "zh": "深灰",
                 "nl": "Donkergrijs",
-                "es": "Gris oscuro"
+                "es": "Gris oscuro",
+                "zh-TW": "深灰"
             },
             "color_code": "D3",
             "fila_color": [
@@ -281,7 +292,8 @@
                 "hu": "Fagyöngyzöld",
                 "zh": "圣诞绿",
                 "nl": "Maretakgroen",
-                "es": "Verde muérdago"
+                "es": "Verde muérdago",
+                "zh-TW": "聖誕綠"
             },
             "color_code": "G2",
             "fila_color": [
@@ -305,7 +317,8 @@
                 "hu": "Világoszöld",
                 "zh": "苹果绿",
                 "nl": "Felgroen",
-                "es": "Verde brillante"
+                "es": "Verde brillante",
+                "zh-TW": "蘋果綠"
             },
             "color_code": "G3",
             "fila_color": [
@@ -329,7 +342,8 @@
                 "hu": "Bambu-zöld",
                 "zh": "拓竹绿",
                 "nl": "Bamboegroen",
-                "es": "Verde bambú"
+                "es": "Verde bambú",
+                "zh-TW": "拓竹綠"
             },
             "color_code": "G6",
             "fila_color": [
@@ -353,7 +367,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -377,7 +392,8 @@
                 "hu": "Sarkköri suttogás",
                 "zh": "蓝白渐变",
                 "nl": "Vleugje noordpool",
-                "es": "Susurro ártico"
+                "es": "Susurro ártico",
+                "zh-TW": "藍白漸層"
             },
             "color_code": "M0",
             "fila_color": [
@@ -402,7 +418,8 @@
                 "hu": "Napszellő",
                 "zh": "红白渐变",
                 "nl": "Zonnebries",
-                "es": "Brisa solar"
+                "es": "Brisa solar",
+                "zh-TW": "紅白漸層"
             },
             "color_code": "M1",
             "fila_color": [
@@ -427,7 +444,8 @@
                 "hu": "Óceántól a rétig",
                 "zh": "蓝绿渐变",
                 "nl": "Van oceaanblauw naar weidegroen",
-                "es": "Del océano a la pradera"
+                "es": "Del océano a la pradera",
+                "zh-TW": "藍綠漸層"
             },
             "color_code": "M2",
             "fila_color": [
@@ -452,7 +470,8 @@
                 "hu": "Rózsaszín-citrus",
                 "zh": "霞光粉",
                 "nl": "Roze citrus",
-                "es": "Rosa cítrico"
+                "es": "Rosa cítrico",
+                "zh-TW": "霞光粉"
             },
             "color_code": "M3",
             "fila_color": [
@@ -477,7 +496,8 @@
                 "hu": "Menta-lime",
                 "zh": "青柠绿",
                 "nl": "Muntlimoen",
-                "es": "Lima menta"
+                "es": "Lima menta",
+                "zh-TW": "萊姆綠"
             },
             "color_code": "M4",
             "fila_color": [
@@ -502,7 +522,8 @@
                 "hu": "Áfonyás rágógumi",
                 "zh": "泡泡紫",
                 "nl": "Bosbessenkauwgum",
-                "es": "Chicle de arándano"
+                "es": "Chicle de arándano",
+                "zh-TW": "泡泡紫"
             },
             "color_code": "M5",
             "fila_color": [
@@ -527,7 +548,8 @@
                 "hu": "Alkonyati csillámlás",
                 "zh": "日落橙",
                 "nl": "Schemerlicht",
-                "es": "Resplandor del crepúsculo"
+                "es": "Resplandor del crepúsculo",
+                "zh-TW": "日落橙"
             },
             "color_code": "M6",
             "fila_color": [
@@ -552,7 +574,8 @@
                 "hu": "Vattacukorfelhő",
                 "zh": "多巴胺（粉蓝渐变）",
                 "nl": "Suikerspinwolk",
-                "es": "Nube de algodón de azúcar"
+                "es": "Nube de algodón de azúcar",
+                "zh-TW": "多巴胺（粉藍漸層）"
             },
             "color_code": "M7",
             "fila_color": [
@@ -577,7 +600,8 @@
                 "hu": "Barna",
                 "zh": "棕色",
                 "nl": "Bruin",
-                "es": "Marrón"
+                "es": "Marrón",
+                "zh-TW": "棕色"
             },
             "color_code": "N0",
             "fila_color": [
@@ -601,7 +625,8 @@
                 "hu": "Kakaóbarna",
                 "zh": "可可棕",
                 "nl": "Chocoladebruin",
-                "es": "Marrón cacao"
+                "es": "Marrón cacao",
+                "zh-TW": "可可棕"
             },
             "color_code": "N1",
             "fila_color": [
@@ -625,7 +650,8 @@
                 "hu": "Bézs",
                 "zh": "杏色",
                 "nl": "Beige",
-                "es": "Beis"
+                "es": "Beis",
+                "zh-TW": "杏色"
             },
             "color_code": "P0",
             "fila_color": [
@@ -649,7 +675,8 @@
                 "hu": "Rózsaszín",
                 "zh": "粉色",
                 "nl": "Roze",
-                "es": "Rosa"
+                "es": "Rosa",
+                "zh-TW": "粉紅色"
             },
             "color_code": "P1",
             "fila_color": [
@@ -673,7 +700,8 @@
                 "hu": "Indigólila",
                 "zh": "绀紫色",
                 "nl": "Indigopaars",
-                "es": "Púrpura índigo"
+                "es": "Púrpura índigo",
+                "zh-TW": "紺紫色"
             },
             "color_code": "P2",
             "fila_color": [
@@ -697,7 +725,8 @@
                 "hu": "Lila",
                 "zh": "紫色",
                 "nl": "Paars",
-                "es": "Púrpura"
+                "es": "Púrpura",
+                "zh-TW": "紫色"
             },
             "color_code": "P5",
             "fila_color": [
@@ -721,7 +750,8 @@
                 "hu": "Magenta",
                 "zh": "品红",
                 "nl": "Magenta",
-                "es": "Magenta"
+                "es": "Magenta",
+                "zh-TW": "洋紅色"
             },
             "color_code": "P6",
             "fila_color": [
@@ -745,7 +775,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -769,7 +800,8 @@
                 "hu": "Gesztenyés vörös",
                 "zh": "胭脂红",
                 "nl": "Kastanjerood",
-                "es": "Rojo granate"
+                "es": "Rojo granate",
+                "zh-TW": "胭脂紅"
             },
             "color_code": "R2",
             "fila_color": [
@@ -793,7 +825,8 @@
                 "hu": "Forró rózsaszín",
                 "zh": "桃红色",
                 "nl": "Felroze",
-                "es": "Rosa fucsia"
+                "es": "Rosa fucsia",
+                "zh-TW": "桃紅色"
             },
             "color_code": "R3",
             "fila_color": [
@@ -817,7 +850,8 @@
                 "hu": "Jádefehér",
                 "zh": "玉石白",
                 "nl": "Jadewit",
-                "es": "Blanco jade"
+                "es": "Blanco jade",
+                "zh-TW": "玉石白"
             },
             "color_code": "W1",
             "fila_color": [
@@ -841,7 +875,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -865,7 +900,8 @@
                 "hu": "Napraforgósárga",
                 "zh": "暖黄色",
                 "nl": "Zonnebloemgeel",
-                "es": "Amarillo girasol"
+                "es": "Amarillo girasol",
+                "zh-TW": "暖黃色"
             },
             "color_code": "Y2",
             "fila_color": [
@@ -889,7 +925,8 @@
                 "hu": "Bronz",
                 "zh": "青铜",
                 "nl": "Bronskleurig",
-                "es": "Bronce"
+                "es": "Bronce",
+                "zh-TW": "青銅"
             },
             "color_code": "Y3",
             "fila_color": [
@@ -913,7 +950,8 @@
                 "hu": "Arany",
                 "zh": "金色",
                 "nl": "Goud",
-                "es": "Dorado"
+                "es": "Dorado",
+                "zh-TW": "金色"
             },
             "color_code": "Y4",
             "fila_color": [
@@ -937,7 +975,8 @@
                 "hu": "Mandarinsárga",
                 "zh": "橘橙",
                 "nl": "Mandarijnoranje",
-                "es": "Naranja Mandarina"
+                "es": "Naranja Mandarina",
+                "zh-TW": "橘橙"
             },
             "color_code": "A2",
             "fila_color": [
@@ -961,7 +1000,8 @@
                 "hu": "Égszínkék",
                 "zh": "天蓝色",
                 "nl": "Hemelsblauw",
-                "es": "Azul cielo"
+                "es": "Azul cielo",
+                "zh-TW": "天藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -985,7 +1025,8 @@
                 "hu": "Tengerkék",
                 "zh": "海蓝",
                 "nl": "Marineblauw",
-                "es": "Azul marino"
+                "es": "Azul marino",
+                "zh-TW": "海藍"
             },
             "color_code": "B3",
             "fila_color": [
@@ -1009,7 +1050,8 @@
                 "hu": "Jégkék",
                 "zh": "冰蓝",
                 "nl": "IJsblauw",
-                "es": "Azul hielo"
+                "es": "Azul hielo",
+                "zh-TW": "冰藍"
             },
             "color_code": "B4",
             "fila_color": [
@@ -1033,7 +1075,8 @@
                 "hu": "Sötétkék",
                 "zh": "暗夜蓝",
                 "nl": "Donkerblauw",
-                "es": "Azul oscuro"
+                "es": "Azul oscuro",
+                "zh-TW": "暗夜藍"
             },
             "color_code": "B6",
             "fila_color": [
@@ -1057,7 +1100,8 @@
                 "hu": "Matt szürke",
                 "zh": "枪灰色",
                 "nl": "Nardogrijs",
-                "es": "Gris nardo"
+                "es": "Gris nardo",
+                "zh-TW": "槍灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -1081,7 +1125,8 @@
                 "hu": "Hamuszürke",
                 "zh": "岩石灰",
                 "nl": "Asgrijs",
-                "es": "Gris ceniza"
+                "es": "Gris ceniza",
+                "zh-TW": "岩石灰"
             },
             "color_code": "D3",
             "fila_color": [
@@ -1105,7 +1150,8 @@
                 "hu": "Almazöld",
                 "zh": "果绿色",
                 "nl": "Appelgroen",
-                "es": "Verde manzana"
+                "es": "Verde manzana",
+                "zh-TW": "果綠色"
             },
             "color_code": "G0",
             "fila_color": [
@@ -1129,7 +1175,8 @@
                 "hu": "Fűzöld",
                 "zh": "草绿",
                 "nl": "Grasgroen",
-                "es": "Verde hierba"
+                "es": "Verde hierba",
+                "zh-TW": "草綠"
             },
             "color_code": "G1",
             "fila_color": [
@@ -1153,7 +1200,8 @@
                 "hu": "Sötétzöld",
                 "zh": "暗夜绿",
                 "nl": "Donkergroen",
-                "es": "Verde oscuro"
+                "es": "Verde oscuro",
+                "zh-TW": "暗夜綠"
             },
             "color_code": "G7",
             "fila_color": [
@@ -1177,7 +1225,8 @@
                 "hu": "Faszén",
                 "zh": "炭黑",
                 "nl": "Donkergrijs",
-                "es": "Carbón"
+                "es": "Carbón",
+                "zh-TW": "炭黑"
             },
             "color_code": "K1",
             "fila_color": [
@@ -1201,7 +1250,8 @@
                 "hu": "Étcsokoládé",
                 "zh": "深棕色",
                 "nl": "Donkerchocoladebruin",
-                "es": "Chocolate oscuro"
+                "es": "Chocolate oscuro",
+                "zh-TW": "深棕色"
             },
             "color_code": "N0",
             "fila_color": [
@@ -1225,7 +1275,8 @@
                 "hu": "Lattebarna",
                 "zh": "拿铁褐",
                 "nl": "Lattebruin",
-                "es": "Marrón Latte"
+                "es": "Marrón Latte",
+                "zh-TW": "拿鐵褐"
             },
             "color_code": "N1",
             "fila_color": [
@@ -1249,7 +1300,8 @@
                 "hu": "Sötétbarna",
                 "zh": "暗夜棕",
                 "nl": "Donkerbruin",
-                "es": "Marrón oscuro"
+                "es": "Marrón oscuro",
+                "zh-TW": "暗夜棕"
             },
             "color_code": "N2",
             "fila_color": [
@@ -1273,7 +1325,8 @@
                 "hu": "Karamella",
                 "zh": "沙棕色",
                 "nl": "Karamel",
-                "es": "Caramelo"
+                "es": "Caramelo",
+                "zh-TW": "沙棕色"
             },
             "color_code": "N3",
             "fila_color": [
@@ -1297,7 +1350,8 @@
                 "hu": "Szakurarózsaszín",
                 "zh": "樱花粉",
                 "nl": "Sakura-roze",
-                "es": "Rosa sakura"
+                "es": "Rosa sakura",
+                "zh-TW": "櫻花粉"
             },
             "color_code": "P3",
             "fila_color": [
@@ -1321,7 +1375,8 @@
                 "hu": "Ibolya",
                 "zh": "丁香紫",
                 "nl": "Lilapaars",
-                "es": "Púrpura lila"
+                "es": "Púrpura lila",
+                "zh-TW": "丁香紫"
             },
             "color_code": "P4",
             "fila_color": [
@@ -1345,7 +1400,8 @@
                 "hu": "Skarlátvörös",
                 "zh": "猩红",
                 "nl": "Scharlakenrood",
-                "es": "Rojo escarlata"
+                "es": "Rojo escarlata",
+                "zh-TW": "猩紅"
             },
             "color_code": "R1",
             "fila_color": [
@@ -1369,7 +1425,8 @@
                 "hu": "Terrakotta",
                 "zh": "砖红色",
                 "nl": "Terracotta",
-                "es": "Terracota"
+                "es": "Terracota",
+                "zh-TW": "磚紅色"
             },
             "color_code": "R2",
             "fila_color": [
@@ -1393,7 +1450,8 @@
                 "hu": "Szilva",
                 "zh": "莓果紫",
                 "nl": "Pruim",
-                "es": "Ciruela"
+                "es": "Ciruela",
+                "zh-TW": "莓果紫"
             },
             "color_code": "R3",
             "fila_color": [
@@ -1417,7 +1475,8 @@
                 "hu": "Sötétvörös",
                 "zh": "暗夜红",
                 "nl": "Donkerrood",
-                "es": "Rojo oscuro"
+                "es": "Rojo oscuro",
+                "zh-TW": "暗夜紅"
             },
             "color_code": "R4",
             "fila_color": [
@@ -1441,7 +1500,8 @@
                 "hu": "Elefántcsontfehér",
                 "zh": "象牙白",
                 "nl": "Ivoorwit",
-                "es": "Blanco marfil"
+                "es": "Blanco marfil",
+                "zh-TW": "象牙白"
             },
             "color_code": "W2",
             "fila_color": [
@@ -1465,7 +1525,8 @@
                 "hu": "Csontfehér",
                 "zh": "骨白",
                 "nl": "Beenwit",
-                "es": "Blanco hueso"
+                "es": "Blanco hueso",
+                "zh-TW": "骨白"
             },
             "color_code": "W3",
             "fila_color": [
@@ -1489,7 +1550,8 @@
                 "hu": "Citromsárga",
                 "zh": "柠檬黄",
                 "nl": "Citroengeel",
-                "es": "Amarillo limón"
+                "es": "Amarillo limón",
+                "zh-TW": "檸檬黃"
             },
             "color_code": "Y2",
             "fila_color": [
@@ -1513,7 +1575,8 @@
                 "hu": "Sivatagi cser",
                 "zh": "沙漠黄",
                 "nl": "Woestijnbruin",
-                "es": "Arena del desierto"
+                "es": "Arena del desierto",
+                "zh-TW": "沙漠黃"
             },
             "color_code": "Y3",
             "fila_color": [
@@ -1537,7 +1600,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -1561,7 +1625,8 @@
                 "hu": "Ezüst",
                 "zh": "银色",
                 "nl": "Zilver",
-                "es": "Plateado"
+                "es": "Plateado",
+                "zh-TW": "銀色"
             },
             "color_code": "D1",
             "fila_color": [
@@ -1585,7 +1650,8 @@
                 "hu": "Zöld",
                 "zh": "绿色",
                 "nl": "Groen",
-                "es": "Verde"
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G1",
             "fila_color": [
@@ -1609,7 +1675,8 @@
                 "hu": "Réz",
                 "zh": "铜色",
                 "nl": "Koperkleurig",
-                "es": "Cobre"
+                "es": "Cobre",
+                "zh-TW": "銅色"
             },
             "color_code": "N4",
             "fila_color": [
@@ -1633,7 +1700,8 @@
                 "hu": "Rózsaszín",
                 "zh": "粉色",
                 "nl": "Roze",
-                "es": "Rosa"
+                "es": "Rosa",
+                "zh-TW": "粉紅色"
             },
             "color_code": "P3",
             "fila_color": [
@@ -1657,7 +1725,8 @@
                 "hu": "Lila",
                 "zh": "紫色",
                 "nl": "Paars",
-                "es": "Púrpura"
+                "es": "Púrpura",
+                "zh-TW": "紫色"
             },
             "color_code": "P5",
             "fila_color": [
@@ -1681,7 +1750,8 @@
                 "hu": "Aranyozott rózsa",
                 "zh": "金粉双色",
                 "nl": "Vergulde roos",
-                "es": "Rosa dorado"
+                "es": "Rosa dorado",
+                "zh-TW": "金粉雙色"
             },
             "color_code": "T1",
             "fila_color": [
@@ -1706,7 +1776,8 @@
                 "hu": "Éjféli ragyogás",
                 "zh": "蓝红双色",
                 "nl": "Middernachtblauw",
-                "es": "Resplandor de medianoche"
+                "es": "Resplandor de medianoche",
+                "zh-TW": "藍紅雙色"
             },
             "color_code": "T2",
             "fila_color": [
@@ -1731,7 +1802,8 @@
                 "hu": "Neonfény",
                 "zh": "蓝粉双色",
                 "nl": "Neonstad",
-                "es": "Ciudad de neón"
+                "es": "Ciudad de neón",
+                "zh-TW": "藍粉雙色"
             },
             "color_code": "T3",
             "fila_color": [
@@ -1756,7 +1828,8 @@
                 "hu": "Kék Hawaii",
                 "zh": "蓝绿双色",
                 "nl": "Blauw Hawaï",
-                "es": "Azul Hawái"
+                "es": "Azul Hawái",
+                "zh-TW": "藍綠雙色"
             },
             "color_code": "T4",
             "fila_color": [
@@ -1781,7 +1854,8 @@
                 "hu": "Bársony naplemente (fekete-piros)",
                 "zh": "灰烬红",
                 "nl": "Fluwelen zonsverduistering (zwart-rood)",
-                "es": "Eclipse de terciopelo (negro-rojo)"
+                "es": "Eclipse de terciopelo (negro-rojo)",
+                "zh-TW": "灰燼紅"
             },
             "color_code": "T5",
             "fila_color": [
@@ -1806,7 +1880,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -1830,7 +1905,8 @@
                 "hu": "Arany",
                 "zh": "金色",
                 "nl": "Goud",
-                "es": "Dorado"
+                "es": "Dorado",
+                "zh-TW": "金色"
             },
             "color_code": "Y4",
             "fila_color": [
@@ -1854,7 +1930,8 @@
                 "hu": "Babakék",
                 "zh": "天空蓝",
                 "nl": "Babyblauw",
-                "es": "Azul bebé"
+                "es": "Azul bebé",
+                "zh-TW": "天空藍"
             },
             "color_code": "B0",
             "fila_color": [
@@ -1878,7 +1955,8 @@
                 "hu": "Kék",
                 "zh": "丝绸蓝",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "絲綢藍"
             },
             "color_code": "B1",
             "fila_color": [
@@ -1902,7 +1980,8 @@
                 "hu": "Titánszürke",
                 "zh": "钛灰色",
                 "nl": "Titaangrijs",
-                "es": "Gris titán"
+                "es": "Gris titán",
+                "zh-TW": "鈦灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -1926,7 +2005,8 @@
                 "hu": "Ezüst",
                 "zh": "丝绸银",
                 "nl": "Zilver",
-                "es": "Plateado"
+                "es": "Plateado",
+                "zh-TW": "絲綢銀"
             },
             "color_code": "D1",
             "fila_color": [
@@ -1950,7 +2030,8 @@
                 "hu": "Cukorkazöld",
                 "zh": "糖果绿",
                 "nl": "Snoepgroen",
-                "es": "Verde caramelo"
+                "es": "Verde caramelo",
+                "zh-TW": "糖果綠"
             },
             "color_code": "G0",
             "fila_color": [
@@ -1974,7 +2055,8 @@
                 "hu": "Menta",
                 "zh": "薄荷绿",
                 "nl": "Munt",
-                "es": "Menta"
+                "es": "Menta",
+                "zh-TW": "薄荷綠"
             },
             "color_code": "G1",
             "fila_color": [
@@ -1998,7 +2080,8 @@
                 "hu": "Lila",
                 "zh": "丝绸紫",
                 "nl": "Paars",
-                "es": "Púrpura"
+                "es": "Púrpura",
+                "zh-TW": "絲綢紫"
             },
             "color_code": "P0",
             "fila_color": [
@@ -2022,7 +2105,8 @@
                 "hu": "Cukorkapiros",
                 "zh": "糖果红",
                 "nl": "Snoeprood",
-                "es": "Rojo caramelo"
+                "es": "Rojo caramelo",
+                "zh-TW": "糖果紅"
             },
             "color_code": "R0",
             "fila_color": [
@@ -2046,7 +2130,8 @@
                 "hu": "Rózsaarany",
                 "zh": "烟粉色",
                 "nl": "Roségoud",
-                "es": "Oro rosa"
+                "es": "Oro rosa",
+                "zh-TW": "煙粉色"
             },
             "color_code": "R1",
             "fila_color": [
@@ -2070,7 +2155,8 @@
                 "hu": "Rózsaszín",
                 "zh": "丝绸粉",
                 "nl": "Roze",
-                "es": "Rosa"
+                "es": "Rosa",
+                "zh-TW": "絲綢粉"
             },
             "color_code": "R2",
             "fila_color": [
@@ -2094,7 +2180,8 @@
                 "hu": "Fehér",
                 "zh": "丝绸白",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "絲綢白"
             },
             "color_code": "W0",
             "fila_color": [
@@ -2118,7 +2205,8 @@
                 "hu": "Pezsgő",
                 "zh": "香槟色",
                 "nl": "Champagne",
-                "es": "Champán"
+                "es": "Champán",
+                "zh-TW": "香檳色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -2142,7 +2230,8 @@
                 "hu": "Arany",
                 "zh": "丝绸金",
                 "nl": "Goud",
-                "es": "Dorado"
+                "es": "Dorado",
+                "zh-TW": "絲綢金"
             },
             "color_code": "Y1",
             "fila_color": [
@@ -2166,7 +2255,8 @@
                 "hu": "Fehér márvány",
                 "zh": "大理石",
                 "nl": "Wit marmer",
-                "es": "Mármol blanco"
+                "es": "Mármol blanco",
+                "zh-TW": "大理石"
             },
             "color_code": "D4",
             "fila_color": [
@@ -2190,7 +2280,8 @@
                 "hu": "Vörös gránit",
                 "zh": "砖红",
                 "nl": "Rood graniet",
-                "es": "Granate rojo"
+                "es": "Granate rojo",
+                "zh-TW": "磚紅"
             },
             "color_code": "R5",
             "fila_color": [
@@ -2214,7 +2305,8 @@
                 "hu": "Csillámló királyi lila",
                 "zh": "深蓝",
                 "nl": "Sprankelend koningspaars",
-                "es": "Púrpura real brillante"
+                "es": "Púrpura real brillante",
+                "zh-TW": "深藍"
             },
             "color_code": "B7",
             "fila_color": [
@@ -2238,7 +2330,8 @@
                 "hu": "Csillámló palaszürke",
                 "zh": "灰色",
                 "nl": "Sprankelend leigrijs",
-                "es": "Gris pizarra brillante"
+                "es": "Gris pizarra brillante",
+                "zh-TW": "灰色"
             },
             "color_code": "D5",
             "fila_color": [
@@ -2262,7 +2355,8 @@
                 "hu": "Alpesi csillogó zöld",
                 "zh": "绿色",
                 "nl": "Sprankelend alpengroen",
-                "es": "Verde alpino brillante"
+                "es": "Verde alpino brillante",
+                "zh-TW": "綠色"
             },
             "color_code": "G3",
             "fila_color": [
@@ -2286,7 +2380,8 @@
                 "hu": "Csillámló ónixfekete",
                 "zh": "黑色",
                 "nl": "Sprankelend onyxzwart",
-                "es": "Negro ónix brillante"
+                "es": "Negro ónix brillante",
+                "zh-TW": "黑色"
             },
             "color_code": "K2",
             "fila_color": [
@@ -2310,7 +2405,8 @@
                 "hu": "Csillámló bíborvörös",
                 "zh": "红色",
                 "nl": "Sprankelend karmozijnrood",
-                "es": "Rojo carmesí brillante"
+                "es": "Rojo carmesí brillante",
+                "zh-TW": "紅色"
             },
             "color_code": "R2",
             "fila_color": [
@@ -2334,7 +2430,8 @@
                 "hu": "Klasszikus csillogó arany",
                 "zh": "金色",
                 "nl": "Sprankelend klassiek goud",
-                "es": "Dorado clásico brillante"
+                "es": "Dorado clásico brillante",
+                "zh-TW": "金色"
             },
             "color_code": "Y1",
             "fila_color": [
@@ -2358,7 +2455,8 @@
                 "hu": "Narancssárga",
                 "zh": "橙色",
                 "nl": "Oranje",
-                "es": "Naranja"
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A0",
             "fila_color": [
@@ -2382,7 +2480,8 @@
                 "hu": "Világoskék",
                 "zh": "浅蓝",
                 "nl": "Lichtblauw",
-                "es": "Azul claro"
+                "es": "Azul claro",
+                "zh-TW": "淺藍"
             },
             "color_code": "B4",
             "fila_color": [
@@ -2406,7 +2505,8 @@
                 "hu": "Levendulakék",
                 "zh": "薰衣草紫",
                 "nl": "Lavendelblauw",
-                "es": "Azul lavanda"
+                "es": "Azul lavanda",
+                "zh-TW": "薰衣草紫"
             },
             "color_code": "B5",
             "fila_color": [
@@ -2430,7 +2530,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -2454,7 +2555,8 @@
                 "hu": "Ezüst",
                 "zh": "银色",
                 "nl": "Zilver",
-                "es": "Plateado"
+                "es": "Plateado",
+                "zh-TW": "銀色"
             },
             "color_code": "D1",
             "fila_color": [
@@ -2478,7 +2580,8 @@
                 "hu": "Fenyőzöld",
                 "zh": "松绿",
                 "nl": "Dennengroen",
-                "es": "Verde pino"
+                "es": "Verde pino",
+                "zh-TW": "松綠"
             },
             "color_code": "G4",
             "fila_color": [
@@ -2502,7 +2605,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -2526,7 +2630,8 @@
                 "hu": "Cinóbervörös",
                 "zh": "朱砂红",
                 "nl": "Vermiljoenrood",
-                "es": "Rojo bermellón"
+                "es": "Rojo bermellón",
+                "zh-TW": "硃砂紅"
             },
             "color_code": "R3",
             "fila_color": [
@@ -2550,7 +2655,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W3",
             "fila_color": [
@@ -2574,7 +2680,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -2598,7 +2705,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -2622,7 +2730,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -2646,7 +2755,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -2670,7 +2780,8 @@
                 "hu": "Ragyogó narancssárga",
                 "zh": "夜光橙",
                 "nl": "Oranje gloed",
-                "es": "Naranja brillante"
+                "es": "Naranja brillante",
+                "zh-TW": "夜光橙"
             },
             "color_code": "A0",
             "fila_color": [
@@ -2694,7 +2805,8 @@
                 "hu": "Ragyogó kék",
                 "zh": "夜光蓝",
                 "nl": "Blauwe gloed",
-                "es": "Azul brillante"
+                "es": "Azul brillante",
+                "zh-TW": "夜光藍"
             },
             "color_code": "B0",
             "fila_color": [
@@ -2718,7 +2830,8 @@
                 "hu": "Ragyogó zöld",
                 "zh": "夜光绿",
                 "nl": "Groene gloed",
-                "es": "Verde brillante"
+                "es": "Verde brillante",
+                "zh-TW": "夜光綠"
             },
             "color_code": "G0",
             "fila_color": [
@@ -2742,7 +2855,8 @@
                 "hu": "Ragyogó rózsaszín",
                 "zh": "夜光粉",
                 "nl": "Roze gloed",
-                "es": "Rosa brillante"
+                "es": "Rosa brillante",
+                "zh-TW": "夜光粉"
             },
             "color_code": "R0",
             "fila_color": [
@@ -2766,7 +2880,8 @@
                 "hu": "Ragyogó sárga",
                 "zh": "夜光黄",
                 "nl": "Gele gloed",
-                "es": "Amarillo brillante"
+                "es": "Amarillo brillante",
+                "zh-TW": "夜光黃"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -2790,7 +2905,8 @@
                 "hu": "UV-színváltó – fehérről korallra",
                 "zh": "光变-白变粉",
                 "nl": "UV-kleurverandering: wit naar koraal",
-                "es": "De blanco a coral (Cambia con los rayos UV)"
+                "es": "De blanco a coral (Cambia con los rayos UV)",
+                "zh-TW": "光變色（白轉粉紅）"
             },
             "color_code": "W0",
             "fila_color": [
@@ -2814,7 +2930,8 @@
                 "hu": "Lila",
                 "zh": "星河紫",
                 "nl": "Paars",
-                "es": "Púrpura"
+                "es": "Púrpura",
+                "zh-TW": "星河紫"
             },
             "color_code": "B0",
             "fila_color": [
@@ -2838,7 +2955,8 @@
                 "hu": "Zöld",
                 "zh": "星河绿",
                 "nl": "Groen",
-                "es": "Verde"
+                "es": "Verde",
+                "zh-TW": "星河綠"
             },
             "color_code": "G0",
             "fila_color": [
@@ -2862,7 +2980,8 @@
                 "hu": "Űrbéli ködök",
                 "zh": "星云色",
                 "nl": "Nevelig",
-                "es": "Nebulosa"
+                "es": "Nebulosa",
+                "zh-TW": "星雲色"
             },
             "color_code": "G1",
             "fila_color": [
@@ -2886,7 +3005,8 @@
                 "hu": "Barna",
                 "zh": "星河棕",
                 "nl": "Bruin",
-                "es": "Marrón"
+                "es": "Marrón",
+                "zh-TW": "星河棕"
             },
             "color_code": "R0",
             "fila_color": [
@@ -2910,7 +3030,8 @@
                 "hu": "Klasszikus nyírfa",
                 "zh": "经典桦木",
                 "nl": "Klassieke berk",
-                "es": "Abedul clásico"
+                "es": "Abedul clásico",
+                "zh-TW": "經典樺木"
             },
             "color_code": "G0",
             "fila_color": [
@@ -2934,7 +3055,8 @@
                 "hu": "Fekete dió",
                 "zh": "黑胡桃",
                 "nl": "Walnootzwart",
-                "es": "Nogal negro"
+                "es": "Nogal negro",
+                "zh-TW": "黑胡桃"
             },
             "color_code": "K0",
             "fila_color": [
@@ -2958,7 +3080,8 @@
                 "hu": "Agyagbarna",
                 "zh": "陶土褐",
                 "nl": "Modderbruin",
-                "es": "Marrón arcilla"
+                "es": "Marrón arcilla",
+                "zh-TW": "陶土褐"
             },
             "color_code": "N0",
             "fila_color": [
@@ -2982,7 +3105,8 @@
                 "hu": "Rózsafa",
                 "zh": "红木",
                 "nl": "Rozenhout",
-                "es": "Palo de rosa"
+                "es": "Palo de rosa",
+                "zh-TW": "紅木"
             },
             "color_code": "R0",
             "fila_color": [
@@ -3006,7 +3130,8 @@
                 "hu": "Fehér tölgy",
                 "zh": "白橡木",
                 "nl": "Wit eiken",
-                "es": "Roble blanco"
+                "es": "Roble blanco",
+                "zh-TW": "白橡木"
             },
             "color_code": "W0",
             "fila_color": [
@@ -3030,7 +3155,8 @@
                 "hu": "Okkersárga",
                 "zh": "赭石黄",
                 "nl": "Okergeel",
-                "es": "Amarillo ocre"
+                "es": "Amarillo ocre",
+                "zh-TW": "赭石黃"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -3054,7 +3180,8 @@
                 "hu": "Királykék",
                 "zh": "皇家蓝",
                 "nl": "Koningsblauw",
-                "es": "Azul real"
+                "es": "Azul real",
+                "zh-TW": "皇家藍"
             },
             "color_code": "B6",
             "fila_color": [
@@ -3078,7 +3205,8 @@
                 "hu": "Farmerkék",
                 "zh": "牛仔蓝",
                 "nl": "Jeansblauw",
-                "es": "Azul vaquero"
+                "es": "Azul vaquero",
+                "zh-TW": "牛仔藍"
             },
             "color_code": "B9",
             "fila_color": [
@@ -3102,7 +3230,8 @@
                 "hu": "Lávaszürke",
                 "zh": "熔岩灰",
                 "nl": "Lavagrijs",
-                "es": "Gris lava"
+                "es": "Gris lava",
+                "zh-TW": "熔岩灰"
             },
             "color_code": "D6",
             "fila_color": [
@@ -3126,7 +3255,8 @@
                 "hu": "Matchazöld",
                 "zh": "抹茶绿",
                 "nl": "Matchagroen",
-                "es": "Verde matcha"
+                "es": "Verde matcha",
+                "zh-TW": "抹茶綠"
             },
             "color_code": "G7",
             "fila_color": [
@@ -3150,7 +3280,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -3174,7 +3305,8 @@
                 "hu": "Íriszlila",
                 "zh": "鸢尾花紫",
                 "nl": "Irispaars",
-                "es": "Púrpura iris"
+                "es": "Púrpura iris",
+                "zh-TW": "鳶尾花紫"
             },
             "color_code": "P7",
             "fila_color": [
@@ -3198,7 +3330,8 @@
                 "hu": "Bordó-vörös",
                 "zh": "勃艮第红",
                 "nl": "Wijnrood",
-                "es": "Rojo burdeos"
+                "es": "Rojo burdeos",
+                "zh-TW": "勃艮第紅"
             },
             "color_code": "R4",
             "fila_color": [
@@ -3222,7 +3355,8 @@
                 "hu": "Narancssárga",
                 "zh": "橙色",
                 "nl": "Oranje",
-                "es": "Naranja"
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A0",
             "fila_color": [
@@ -3246,7 +3380,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -3270,7 +3405,8 @@
                 "hu": "Azúr",
                 "zh": "天蓝色",
                 "nl": "Azuurblauw",
-                "es": "Azul celeste"
+                "es": "Azul celeste",
+                "zh-TW": "天藍色"
             },
             "color_code": "B4",
             "fila_color": [
@@ -3294,7 +3430,8 @@
                 "hu": "Tengerészkék",
                 "zh": "藏青色",
                 "nl": "Marineblauw",
-                "es": "Azul marino oscuro"
+                "es": "Azul marino oscuro",
+                "zh-TW": "藏青色"
             },
             "color_code": "B6",
             "fila_color": [
@@ -3318,7 +3455,8 @@
                 "hu": "Menta",
                 "zh": "青色",
                 "nl": "Munt",
-                "es": "Menta"
+                "es": "Menta",
+                "zh-TW": "青色"
             },
             "color_code": "B8",
             "fila_color": [
@@ -3342,7 +3480,8 @@
                 "hu": "Ezüst",
                 "zh": "银色",
                 "nl": "Zilver",
-                "es": "Plateado"
+                "es": "Plateado",
+                "zh-TW": "銀色"
             },
             "color_code": "D1",
             "fila_color": [
@@ -3366,7 +3505,8 @@
                 "hu": "Bambu-zöld",
                 "zh": "拓竹绿",
                 "nl": "Bamboegroen",
-                "es": "Verde bambú"
+                "es": "Verde bambú",
+                "zh-TW": "拓竹綠"
             },
             "color_code": "G6",
             "fila_color": [
@@ -3390,7 +3530,8 @@
                 "hu": "Olivazöld",
                 "zh": "橄榄绿",
                 "nl": "Olijf",
-                "es": "Oliva"
+                "es": "Oliva",
+                "zh-TW": "橄欖綠"
             },
             "color_code": "G7",
             "fila_color": [
@@ -3414,7 +3555,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -3438,7 +3580,8 @@
                 "hu": "Levendula",
                 "zh": "薰衣草紫",
                 "nl": "Lavendel",
-                "es": "Lavanda"
+                "es": "Lavanda",
+                "zh-TW": "薰衣草紫"
             },
             "color_code": "P4",
             "fila_color": [
@@ -3462,7 +3605,8 @@
                 "hu": "Lila",
                 "zh": "紫色",
                 "nl": "Paars",
-                "es": "Púrpura"
+                "es": "Púrpura",
+                "zh-TW": "紫色"
             },
             "color_code": "P6",
             "fila_color": [
@@ -3486,7 +3630,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -3510,7 +3655,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -3534,7 +3680,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -3558,7 +3705,8 @@
                 "hu": "Tangerin",
                 "zh": "橘黄",
                 "nl": "Feloranjegeel",
-                "es": "Amarillo mandarina"
+                "es": "Amarillo mandarina",
+                "zh-TW": "橘黃"
             },
             "color_code": "Y1",
             "fila_color": [
@@ -3582,7 +3730,8 @@
                 "hu": "Bézs",
                 "zh": "卡其色",
                 "nl": "Beige",
-                "es": "Beis"
+                "es": "Beis",
+                "zh-TW": "卡其色"
             },
             "color_code": "Y2",
             "fila_color": [
@@ -3606,7 +3755,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -3630,7 +3780,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -3654,7 +3805,8 @@
                 "hu": "Zöld",
                 "zh": "绿色",
                 "nl": "Groen",
-                "es": "Verde"
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G0",
             "fila_color": [
@@ -3678,7 +3830,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -3702,7 +3855,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -3726,7 +3880,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -3750,7 +3905,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -3774,7 +3930,8 @@
                 "hu": "Narancssárga",
                 "zh": "橙色",
                 "nl": "Oranje",
-                "es": "Naranja"
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A0",
             "fila_color": [
@@ -3798,7 +3955,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -3822,7 +3980,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -3846,7 +4005,8 @@
                 "hu": "Zöld",
                 "zh": "绿色",
                 "nl": "Groen",
-                "es": "Verde"
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G0",
             "fila_color": [
@@ -3870,7 +4030,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -3894,7 +4055,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -3918,7 +4080,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -3942,7 +4105,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -3966,7 +4130,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -3990,7 +4155,8 @@
                 "hu": "Tiszta fekete",
                 "zh": "透明黑",
                 "nl": "Helder zwart",
-                "es": "Negro transparente"
+                "es": "Negro transparente",
+                "zh-TW": "透明黑"
             },
             "color_code": "C0",
             "fila_color": [
@@ -4014,7 +4180,8 @@
                 "hu": "Áttetsző",
                 "zh": "透明",
                 "nl": "Transparant",
-                "es": "Translúcido"
+                "es": "Translúcido",
+                "zh-TW": "透明"
             },
             "color_code": "C1",
             "fila_color": [
@@ -4038,7 +4205,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4062,7 +4230,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -4086,7 +4255,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -4110,7 +4280,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4134,7 +4305,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -4158,7 +4330,8 @@
                 "hu": "Áttetsző narancssárga",
                 "zh": "透明橘",
                 "nl": "Doorschijnend oranje",
-                "es": "Naranja translúcido"
+                "es": "Naranja translúcido",
+                "zh-TW": "透明橘"
             },
             "color_code": "A0",
             "fila_color": [
@@ -4182,7 +4355,8 @@
                 "hu": "Áttetsző világoskék",
                 "zh": "透明浅蓝",
                 "nl": "Doorschijnend lichtblauw",
-                "es": "Azul claro translúcido"
+                "es": "Azul claro translúcido",
+                "zh-TW": "透明淺藍"
             },
             "color_code": "B0",
             "fila_color": [
@@ -4206,7 +4380,8 @@
                 "hu": "Átlátszó",
                 "zh": "透明",
                 "nl": "Helder",
-                "es": "Transparente"
+                "es": "Transparente",
+                "zh-TW": "透明"
             },
             "color_code": "C0",
             "fila_color": [
@@ -4230,7 +4405,8 @@
                 "hu": "Áttetsző szürke",
                 "zh": "透明灰",
                 "nl": "Doorschijnend grijs",
-                "es": "Gris translúcido"
+                "es": "Gris translúcido",
+                "zh-TW": "透明灰"
             },
             "color_code": "D0",
             "fila_color": [
@@ -4254,7 +4430,8 @@
                 "hu": "Áttetsző olivazöld",
                 "zh": "透明橄榄绿",
                 "nl": "Doorschijnend olijf",
-                "es": "Oliva translúcido"
+                "es": "Oliva translúcido",
+                "zh-TW": "透明橄欖綠"
             },
             "color_code": "G0",
             "fila_color": [
@@ -4278,7 +4455,8 @@
                 "hu": "Áttetsző kékeszöld",
                 "zh": "透明浅绿",
                 "nl": "Doorschijnend blauwgroen",
-                "es": "Verde azulado translúcido"
+                "es": "Verde azulado translúcido",
+                "zh-TW": "透明淺綠"
             },
             "color_code": "G1",
             "fila_color": [
@@ -4302,7 +4480,8 @@
                 "hu": "Áttetsző barna",
                 "zh": "透明茶色",
                 "nl": "Doorschijnend bruin",
-                "es": "Marrón translúcido"
+                "es": "Marrón translúcido",
+                "zh-TW": "透明茶色"
             },
             "color_code": "N0",
             "fila_color": [
@@ -4326,7 +4505,8 @@
                 "hu": "Áttetsző lila",
                 "zh": "透明紫",
                 "nl": "Doorschijnend paars",
-                "es": "Púrpura translúcido"
+                "es": "Púrpura translúcido",
+                "zh-TW": "透明紫"
             },
             "color_code": "P0",
             "fila_color": [
@@ -4350,7 +4530,8 @@
                 "hu": "Áttetsző rózsaszín",
                 "zh": "透明粉",
                 "nl": "Doorschijnend roze",
-                "es": "Rosa translúcido"
+                "es": "Rosa translúcido",
+                "zh-TW": "透明粉"
             },
             "color_code": "P1",
             "fila_color": [
@@ -4374,7 +4555,8 @@
                 "hu": "Narancssárga",
                 "zh": "橙色",
                 "nl": "Oranje",
-                "es": "Naranja"
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A0",
             "fila_color": [
@@ -4398,7 +4580,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -4422,7 +4605,8 @@
                 "hu": "Vízkék",
                 "zh": "湖蓝",
                 "nl": "Meerblauw",
-                "es": "Azul Lago"
+                "es": "Azul Lago",
+                "zh-TW": "湖藍"
             },
             "color_code": "B1",
             "fila_color": [
@@ -4446,7 +4630,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -4470,7 +4655,8 @@
                 "hu": "Sötétszürke",
                 "zh": "深灰",
                 "nl": "Donkergrijs",
-                "es": "Gris oscuro"
+                "es": "Gris oscuro",
+                "zh-TW": "深灰"
             },
             "color_code": "D1",
             "fila_color": [
@@ -4494,7 +4680,8 @@
                 "hu": "Zöld",
                 "zh": "绿色",
                 "nl": "Groen",
-                "es": "Verde"
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G0",
             "fila_color": [
@@ -4518,7 +4705,8 @@
                 "hu": "Limezöld",
                 "zh": "柠檬绿",
                 "nl": "Limoengroen",
-                "es": "Verde lima"
+                "es": "Verde lima",
+                "zh-TW": "檸檬綠"
             },
             "color_code": "G1",
             "fila_color": [
@@ -4542,7 +4730,8 @@
                 "hu": "Erdőzöld",
                 "zh": "丛林绿",
                 "nl": "Bosgroen",
-                "es": "Verde bosque"
+                "es": "Verde bosque",
+                "zh-TW": "叢林綠"
             },
             "color_code": "G2",
             "fila_color": [
@@ -4566,7 +4755,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4590,7 +4780,8 @@
                 "hu": "Mogyoróbarna",
                 "zh": "花生棕",
                 "nl": "Pindabruin",
-                "es": "Marrón cacahuete"
+                "es": "Marrón cacahuete",
+                "zh-TW": "花生棕"
             },
             "color_code": "N1",
             "fila_color": [
@@ -4614,7 +4805,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -4638,7 +4830,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -4662,7 +4855,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -4686,7 +4880,8 @@
                 "hu": "Törtfehér",
                 "zh": "奶油白",
                 "nl": "Roomkleurig",
-                "es": "Crema"
+                "es": "Crema",
+                "zh-TW": "奶油白"
             },
             "color_code": "Y1",
             "fila_color": [
@@ -4710,7 +4905,8 @@
                 "hu": "Indigókék",
                 "zh": "靛蓝色",
                 "nl": "Indigoblauw",
-                "es": "Azul índigo"
+                "es": "Azul índigo",
+                "zh-TW": "靛藍色"
             },
             "color_code": "B6",
             "fila_color": [
@@ -4734,7 +4930,8 @@
                 "hu": "Titánszürke",
                 "zh": "钛灰色",
                 "nl": "Titaangrijs",
-                "es": "Gris titán"
+                "es": "Gris titán",
+                "zh-TW": "鈦灰色"
             },
             "color_code": "D6",
             "fila_color": [
@@ -4758,7 +4955,8 @@
                 "hu": "Malachitzöld",
                 "zh": "孔雀绿",
                 "nl": "Malachietgroen",
-                "es": "Verde malaquita"
+                "es": "Verde malaquita",
+                "zh-TW": "孔雀綠"
             },
             "color_code": "G7",
             "fila_color": [
@@ -4782,7 +4980,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4806,7 +5005,8 @@
                 "hu": "Viola",
                 "zh": "紫罗兰色",
                 "nl": "Violetpaars",
-                "es": "Violeta púrpura"
+                "es": "Violeta púrpura",
+                "zh-TW": "紫羅蘭色"
             },
             "color_code": "P7",
             "fila_color": [
@@ -4830,7 +5030,8 @@
                 "hu": "Téglavörös",
                 "zh": "砖红色",
                 "nl": "Steenrood",
-                "es": "Rojo ladrillo"
+                "es": "Rojo ladrillo",
+                "zh-TW": "磚紅色"
             },
             "color_code": "R4",
             "fila_color": [
@@ -4854,7 +5055,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4878,7 +5080,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4902,7 +5105,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -4926,7 +5130,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -4950,7 +5155,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -4974,7 +5180,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D1",
             "fila_color": [
@@ -4998,7 +5205,8 @@
                 "hu": "Lime",
                 "zh": "柠檬绿",
                 "nl": "Limoen",
-                "es": "Lima"
+                "es": "Lima",
+                "zh-TW": "檸檬綠"
             },
             "color_code": "G0",
             "fila_color": [
@@ -5022,7 +5230,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5046,7 +5255,8 @@
                 "hu": "Barna",
                 "zh": "棕色",
                 "nl": "Bruin",
-                "es": "Marrón"
+                "es": "Marrón",
+                "zh-TW": "棕色"
             },
             "color_code": "N0",
             "fila_color": [
@@ -5070,7 +5280,8 @@
                 "hu": "Narancssárga",
                 "zh": "橙色",
                 "nl": "Oranje",
-                "es": "Naranja"
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -5094,7 +5305,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -5118,7 +5330,8 @@
                 "hu": "Zöld",
                 "zh": "绿色",
                 "nl": "Groen",
-                "es": "Verde"
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G1",
             "fila_color": [
@@ -5142,7 +5355,8 @@
                 "hu": "Átlátszó",
                 "zh": "透明浅黄色",
                 "nl": "Helder",
-                "es": "Transparente"
+                "es": "Transparente",
+                "zh-TW": "透明淺黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -5166,7 +5380,8 @@
                 "hu": "Natúr",
                 "zh": "半透明",
                 "nl": "Natuurlijk",
-                "es": "Naturaleza"
+                "es": "Naturaleza",
+                "zh-TW": "半透明"
             },
             "color_code": "C0",
             "fila_color": [
@@ -5190,7 +5405,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5214,7 +5430,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -5238,7 +5455,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5262,7 +5480,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5286,7 +5505,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -5310,7 +5530,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -5334,7 +5555,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5358,7 +5580,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -5382,7 +5605,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -5406,7 +5630,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -5430,7 +5655,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5454,7 +5680,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -5478,7 +5705,8 @@
                 "hu": "Kék",
                 "zh": "蓝色",
                 "nl": "Blauw",
-                "es": "Azul"
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -5502,7 +5730,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -5526,7 +5755,8 @@
                 "hu": "Neonzöld",
                 "zh": "荧光绿",
                 "nl": "Neongroen",
-                "es": "Verde neón"
+                "es": "Verde neón",
+                "zh-TW": "螢光綠"
             },
             "color_code": "G0",
             "fila_color": [
@@ -5550,7 +5780,8 @@
                 "hu": "Fekete",
                 "zh": "黑色",
                 "nl": "Zwart",
-                "es": "Negro"
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5574,7 +5805,8 @@
                 "hu": "Piros",
                 "zh": "红色",
                 "nl": "Rood",
-                "es": "Rojo"
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -5598,7 +5830,8 @@
                 "hu": "Fehér",
                 "zh": "白色",
                 "nl": "Wit",
-                "es": "Blanco"
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -5622,7 +5855,8 @@
                 "hu": "Sárga",
                 "zh": "黄色",
                 "nl": "Geel",
-                "es": "Amarillo"
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -5635,18 +5869,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Schwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블랙",
+                "ja": "ブラック",
                 "en": "Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir",
                 "hu": "",
                 "zh": "黑色",
                 "nl": "",
-                "es": ""
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -5659,18 +5894,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Gelb",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "옐로우",
+                "ja": "イエロー",
                 "en": "Yellow",
                 "it": "",
-                "fr": "",
+                "fr": "Jaune",
                 "hu": "",
                 "zh": "黄色",
                 "nl": "",
-                "es": ""
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -5683,18 +5919,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "화이트",
+                "ja": "ホワイト",
                 "en": "White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc",
                 "hu": "",
                 "zh": "白色",
                 "nl": "",
-                "es": ""
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -5707,18 +5944,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Cyan",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "시안",
+                "ja": "シアン",
                 "en": "Cyan",
                 "it": "",
-                "fr": "",
+                "fr": "Cyan",
                 "hu": "",
                 "zh": "天蓝色",
                 "nl": "",
-                "es": ""
+                "es": "Cian",
+                "zh-TW": "天藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -5731,18 +5969,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Rot",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "레드",
+                "ja": "レッド",
                 "en": "Red",
                 "it": "",
-                "fr": "",
+                "fr": "Rouge",
                 "hu": "",
                 "zh": "深红色",
                 "nl": "",
-                "es": ""
+                "es": "Rojo",
+                "zh-TW": "深紅色"
             },
             "color_code": "R0",
             "fila_color": [
@@ -5766,7 +6005,8 @@
                 "hu": "Szürke",
                 "zh": "灰色",
                 "nl": "Grijs",
-                "es": "Gris"
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -5779,18 +6019,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Rot",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "레드",
+                "ja": "レッド",
                 "en": "Red",
                 "it": "",
-                "fr": "",
+                "fr": "Rouge",
                 "hu": "",
                 "zh": "透明红",
                 "nl": "",
-                "es": ""
+                "es": "Rojo",
+                "zh-TW": "透明紅"
             },
             "color_code": "R0",
             "fila_color": [
@@ -5803,18 +6044,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Kirschrosa",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "체리 핑크",
+                "ja": "チェリー ピンク",
                 "en": "Cherry Pink",
                 "it": "",
-                "fr": "",
+                "fr": "Rose cerise",
                 "hu": "",
                 "zh": "果冻粉",
                 "nl": "",
-                "es": ""
+                "es": "Rosa cereza",
+                "zh-TW": "果凍粉"
             },
             "color_code": "R1",
             "fila_color": [
@@ -5827,18 +6069,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Orange",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "오렌지",
+                "ja": "オレンジ",
                 "en": "Orange",
                 "it": "",
-                "fr": "",
+                "fr": "Orange",
                 "hu": "",
                 "zh": "透明橙",
                 "nl": "",
-                "es": ""
+                "es": "Naranja",
+                "zh-TW": "透明橙"
             },
             "color_code": "A0",
             "fila_color": [
@@ -5851,18 +6094,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Sanftes Gelb",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "멜로우 옐로우",
+                "ja": "メロー イエロー",
                 "en": "Mellow Yellow",
                 "it": "",
-                "fr": "",
+                "fr": "Jaune doux",
                 "hu": "",
                 "zh": "黄水晶",
                 "nl": "",
-                "es": ""
+                "es": "Amarillo suave",
+                "zh-TW": "黃水晶"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -5875,18 +6119,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Helles Jadegrün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "라이트 제이드",
+                "ja": "ライト ジェイド",
                 "en": "Light Jade",
                 "it": "",
-                "fr": "",
+                "fr": "Vert jade clair",
                 "hu": "",
                 "zh": "浅青玉",
                 "nl": "",
-                "es": ""
+                "es": "Verde jade claro",
+                "zh-TW": "淺青玉"
             },
             "color_code": "G0",
             "fila_color": [
@@ -5899,18 +6144,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Eisblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "아이스 블루",
+                "ja": "アイス ブルー",
                 "en": "Ice Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu glacier",
                 "hu": "",
                 "zh": "冰蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul hielo",
+                "zh-TW": "冰藍"
             },
             "color_code": "B0",
             "fila_color": [
@@ -5923,18 +6169,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Blau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블루",
+                "ja": "ブルー",
                 "en": "Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu",
                 "hu": "",
                 "zh": "透明蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul",
+                "zh-TW": "透明藍"
             },
             "color_code": "B1",
             "fila_color": [
@@ -5947,18 +6194,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Blaugrün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "틸",
+                "ja": "ティール",
                 "en": "Teal",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu sarcelle",
                 "hu": "",
                 "zh": "蓝绿色",
                 "nl": "",
-                "es": ""
+                "es": "Verde azulado",
+                "zh-TW": "藍綠色"
             },
             "color_code": "B2",
             "fila_color": [
@@ -5971,18 +6219,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Lila",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "퍼플",
+                "ja": "パープル",
                 "en": "Purple",
                 "it": "",
-                "fr": "",
+                "fr": "Violet",
                 "hu": "",
                 "zh": "透明紫",
                 "nl": "",
-                "es": ""
+                "es": "Púrpura",
+                "zh-TW": "透明紫"
             },
             "color_code": "P0",
             "fila_color": [
@@ -5995,18 +6244,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Translucent",
             "fila_color_name": {
-                "de": "",
+                "de": "Lavendel",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "라벤더",
+                "ja": "ラベンダー",
                 "en": "Lavender",
                 "it": "",
-                "fr": "",
+                "fr": "Lavande",
                 "hu": "",
                 "zh": "紫罗兰",
                 "nl": "",
-                "es": ""
+                "es": "Lavanda",
+                "zh-TW": "紫羅蘭"
             },
             "color_code": "P1",
             "fila_color": [
@@ -6019,18 +6269,19 @@
             "fila_color_type": "渐变色",
             "fila_type": "PLA Silk",
             "fila_color_name": {
-                "de": "",
+                "de": "South Beach",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "사우스 비치",
+                "ja": "サウス ビーチ",
                 "en": "South Beach",
                 "it": "",
-                "fr": "",
+                "fr": "South Beach",
                 "hu": "",
                 "zh": "马卡龙",
                 "nl": "",
-                "es": ""
+                "es": "South Beach",
+                "zh-TW": "馬卡龍"
             },
             "color_code": "M1",
             "fila_color": [
@@ -6044,18 +6295,19 @@
             "fila_color_type": "渐变色",
             "fila_type": "PLA Silk",
             "fila_color_name": {
-                "de": "",
+                "de": "Auroraviolett",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "오로라 퍼플",
+                "ja": "オーロラ パープル",
                 "en": "Aurora Purple",
                 "it": "",
-                "fr": "",
+                "fr": "Violet aurore",
                 "hu": "",
                 "zh": "星云紫",
                 "nl": "",
-                "es": ""
+                "es": "Púrpura aurora",
+                "zh-TW": "星雲紫"
             },
             "color_code": "M4",
             "fila_color": [
@@ -6069,18 +6321,19 @@
             "fila_color_type": "渐变色",
             "fila_type": "PLA Silk",
             "fila_color_name": {
-                "de": "",
+                "de": "Morgenleuchten",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "던 래디언스",
+                "ja": "ドーン ラディアンス",
                 "en": "Dawn Radiance",
                 "it": "",
-                "fr": "",
+                "fr": "Éclat de l’aube",
                 "hu": "",
                 "zh": "浅彩虹",
                 "nl": "",
-                "es": ""
+                "es": "Resplandor del alba",
+                "zh-TW": "淺彩虹"
             },
             "color_code": "M8",
             "fila_color": [
@@ -6096,18 +6349,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Schwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블랙",
+                "ja": "ブラック",
                 "en": "Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir",
                 "hu": "",
                 "zh": "黑色",
                 "nl": "",
-                "es": ""
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -6120,18 +6374,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "화이트",
+                "ja": "ホワイト",
                 "en": "White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc",
                 "hu": "",
                 "zh": "白色",
                 "nl": "",
-                "es": ""
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W1",
             "fila_color": [
@@ -6144,18 +6399,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 85A",
             "fila_color_name": {
-                "de": "",
+                "de": "Neonorange",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "네온 오렌지",
+                "ja": "ネオン オレンジ",
                 "en": "Neon Orange",
                 "it": "",
-                "fr": "",
+                "fr": "Orange fluo",
                 "hu": "",
                 "zh": "暖橙色",
                 "nl": "",
-                "es": ""
+                "es": "Naranja neón",
+                "zh-TW": "暖橙色"
             },
             "color_code": "A1",
             "fila_color": [
@@ -6168,18 +6424,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 85A",
             "fila_color_name": {
-                "de": "",
+                "de": "Helles Cyan",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "라이트 시안",
+                "ja": "ライト シアン",
                 "en": "Light Cyan",
                 "it": "",
-                "fr": "",
+                "fr": "Cyan clair",
                 "hu": "",
                 "zh": "苍青色",
                 "nl": "",
-                "es": ""
+                "es": "Cian claro",
+                "zh-TW": "蒼青色"
             },
             "color_code": "G0",
             "fila_color": [
@@ -6192,18 +6449,19 @@
             "fila_color_type": "渐变色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Eisblau-Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "프로즌",
+                "ja": "フローズン",
                 "en": "Frozen",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu givré",
                 "hu": "",
                 "zh": "冰封蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul helado",
+                "zh-TW": "冰封藍"
             },
             "color_code": "M0",
             "fila_color": [
@@ -6217,18 +6475,19 @@
             "fila_color_type": "渐变色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Flammenrot",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블레이즈",
+                "ja": "ブレイズ",
                 "en": "Blaze",
                 "it": "",
-                "fr": "",
+                "fr": "Rouge flamboyant",
                 "hu": "",
                 "zh": "西瓜红",
                 "nl": "",
-                "es": ""
+                "es": "Rojo ardiente",
+                "zh-TW": "西瓜紅"
             },
             "color_code": "M1",
             "fila_color": [
@@ -6242,18 +6501,19 @@
             "fila_color_type": "单色",
             "fila_type": "Support for PLA",
             "fila_color_name": {
-                "de": "",
+                "de": "Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "화이트",
+                "ja": "ホワイト",
                 "en": "White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc",
                 "hu": "",
                 "zh": "白色",
                 "nl": "",
-                "es": ""
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W1",
             "fila_color": [
@@ -6266,18 +6526,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Schwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블랙",
+                "ja": "ブラック",
                 "en": "Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir",
                 "hu": "",
                 "zh": "黑色",
                 "nl": "",
-                "es": ""
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -6290,18 +6551,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Grau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "그레이",
+                "ja": "グレー",
                 "en": "Gray",
                 "it": "",
-                "fr": "",
+                "fr": "Gris",
                 "hu": "",
                 "zh": "浅灰色",
                 "nl": "",
-                "es": ""
+                "es": "Gris",
+                "zh-TW": "淺灰色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -6314,18 +6576,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Silber",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "실버",
+                "ja": "シルバー",
                 "en": "Silver",
                 "it": "",
-                "fr": "",
+                "fr": "Argenté",
                 "hu": "",
                 "zh": "银色",
                 "nl": "",
-                "es": ""
+                "es": "Plateado",
+                "zh-TW": "銀色"
             },
             "color_code": "D1",
             "fila_color": [
@@ -6338,18 +6601,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "화이트",
+                "ja": "ホワイト",
                 "en": "White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc",
                 "hu": "",
                 "zh": "白色",
                 "nl": "",
-                "es": ""
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W0",
             "fila_color": [
@@ -6362,18 +6626,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Orange",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "오렌지",
+                "ja": "オレンジ",
                 "en": "Orange",
                 "it": "",
-                "fr": "",
+                "fr": "Orange",
                 "hu": "",
                 "zh": "橙色",
                 "nl": "",
-                "es": ""
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A0",
             "fila_color": [
@@ -6386,18 +6651,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Gelb",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "옐로우",
+                "ja": "イエロー",
                 "en": "Yellow",
                 "it": "",
-                "fr": "",
+                "fr": "Jaune",
                 "hu": "",
                 "zh": "亮黄色",
                 "nl": "",
-                "es": ""
+                "es": "Amarillo",
+                "zh-TW": "亮黃色"
             },
             "color_code": "Y0",
             "fila_color": [
@@ -6410,18 +6676,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Tough+",
             "fila_color_name": {
-                "de": "",
+                "de": "Cyan",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "시안",
+                "ja": "シアン",
                 "en": "Cyan",
                 "it": "",
-                "fr": "",
+                "fr": "Cyan",
                 "hu": "",
                 "zh": "天蓝色",
                 "nl": "",
-                "es": ""
+                "es": "Cian",
+                "zh-TW": "天藍色"
             },
             "color_code": "B0",
             "fila_color": [
@@ -6434,18 +6701,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Metal",
             "fila_color_name": {
-                "de": "",
+                "de": "Eisengrau Metallic",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "아이언 그레이 메탈릭",
+                "ja": "アイアン グレー メタリック",
                 "en": "Iron Gray Metallic",
                 "it": "",
-                "fr": "",
+                "fr": "Gris fer métallisé",
                 "hu": "",
                 "zh": "深空灰",
                 "nl": "",
-                "es": ""
+                "es": "Gris hierro metalizado",
+                "zh-TW": "深空灰"
             },
             "color_code": "D2",
             "fila_color": [
@@ -6458,18 +6726,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Metal",
             "fila_color_name": {
-                "de": "",
+                "de": "Iridiumgold Metallic",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "이리듐 골드 메탈릭",
+                "ja": "イリジウム ゴールド メタリック",
                 "en": "Iridium Gold Metallic",
                 "it": "",
-                "fr": "",
+                "fr": "Or iridium métallisé",
                 "hu": "",
                 "zh": "香槟金",
                 "nl": "",
-                "es": ""
+                "es": "Oro iridio metalizado",
+                "zh-TW": "香檳金"
             },
             "color_code": "Y1",
             "fila_color": [
@@ -6482,18 +6751,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Metal",
             "fila_color_name": {
-                "de": "",
+                "de": "Oxidgrün Metallic",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "옥사이드 그린 메탈릭",
+                "ja": "オキサイド グリーン メタリック",
                 "en": "Oxide Green Metallic",
                 "it": "",
-                "fr": "",
+                "fr": "Vert oxyde métallisé",
                 "hu": "",
                 "zh": "极光绿",
                 "nl": "",
-                "es": ""
+                "es": "Verde óxido metalizado",
+                "zh-TW": "極光綠"
             },
             "color_code": "G2",
             "fila_color": [
@@ -6506,18 +6776,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Metal",
             "fila_color_name": {
-                "de": "",
+                "de": "Kobaltblau Metallic",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "코발트 블루 메탈릭",
+                "ja": "コバルト ブルー メタリック",
                 "en": "Cobalt Blue Metallic",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu cobalt métallisé",
                 "hu": "",
                 "zh": "典雅蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul cobalto metalizado",
+                "zh-TW": "典雅藍"
             },
             "color_code": "B2",
             "fila_color": [
@@ -6530,18 +6801,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Metal",
             "fila_color_name": {
-                "de": "",
+                "de": "Kupferbraun Metallic",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "코퍼 브라운 메탈릭",
+                "ja": "カッパー ブラウン メタリック",
                 "en": "Copper Brown Metallic",
                 "it": "",
-                "fr": "",
+                "fr": "Brun cuivré métallisé",
                 "hu": "",
                 "zh": "咖啡金",
                 "nl": "",
-                "es": ""
+                "es": "Marrón cobrizo metalizado",
+                "zh-TW": "咖啡金"
             },
             "color_code": "N3",
             "fila_color": [
@@ -6554,18 +6826,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Blau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블루",
+                "ja": "ブルー",
                 "en": "Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu",
                 "hu": "",
                 "zh": "蓝色",
                 "nl": "",
-                "es": ""
+                "es": "Azul",
+                "zh-TW": "藍色"
             },
             "color_code": "B1",
             "fila_color": [
@@ -6578,18 +6851,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Sonnenblumen-Gelb",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "썬플라워 옐로우",
+                "ja": "サンフラワー イエロー",
                 "en": "Sunflower Yellow",
                 "it": "",
-                "fr": "",
+                "fr": "Jaune tournesol",
                 "hu": "",
                 "zh": "橙黄色",
                 "nl": "",
-                "es": ""
+                "es": "Amarillo girasol",
+                "zh-TW": "橙黃色"
             },
             "color_code": "Y1",
             "fila_color": [
@@ -6602,18 +6876,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Grün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "그린",
+                "ja": "グリーン",
                 "en": "Green",
                 "it": "",
-                "fr": "",
+                "fr": "Vert",
                 "hu": "",
                 "zh": "绿色",
                 "nl": "",
-                "es": ""
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G1",
             "fila_color": [
@@ -6626,18 +6901,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Orange",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "오렌지",
+                "ja": "オレンジ",
                 "en": "Orange",
                 "it": "",
-                "fr": "",
+                "fr": "Orange",
                 "hu": "",
                 "zh": "橙色",
                 "nl": "",
-                "es": ""
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A1",
             "fila_color": [
@@ -6650,18 +6926,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Mattbeige",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "매트 베이지",
+                "ja": "マット ベージュ",
                 "en": "Matte Beige",
                 "it": "",
-                "fr": "",
+                "fr": "Beige mat",
                 "hu": "",
                 "zh": "浅肤色",
                 "nl": "",
-                "es": ""
+                "es": "Beige mate",
+                "zh-TW": "淺膚色"
             },
             "color_code": "P0",
             "fila_color": [
@@ -6674,18 +6951,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Kakaobraun",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "코코아 브라운",
+                "ja": "ココア ブラウン",
                 "en": "Cocoa Brown",
                 "it": "",
-                "fr": "",
+                "fr": "Marron cacao",
                 "hu": "",
                 "zh": "棕色",
                 "nl": "",
-                "es": ""
+                "es": "Marrón cacao",
+                "zh-TW": "棕色"
             },
             "color_code": "N0",
             "fila_color": [
@@ -6698,18 +6976,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Lite",
             "fila_color_name": {
-                "de": "",
+                "de": "Dunkelgrau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "다크 그레이",
+                "ja": "ダーク グレー",
                 "en": "Dark Gray",
                 "it": "",
-                "fr": "",
+                "fr": "Gris foncé",
                 "hu": "",
                 "zh": "深灰",
                 "nl": "",
-                "es": ""
+                "es": "Gris oscuro",
+                "zh-TW": "深灰"
             },
             "color_code": "D1",
             "fila_color": [
@@ -6722,18 +7001,19 @@
             "fila_color_type": "多拼色",
             "fila_type": "PLA Silk",
             "fila_color_name": {
-                "de": "",
+                "de": "Mystisches Magenta",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "미스틱 마젠타",
+                "ja": "ミスティック マゼンタ",
                 "en": "Mystic Magenta",
                 "it": "",
-                "fr": "",
+                "fr": "Magenta mystique",
                 "hu": "",
                 "zh": "北极光",
                 "nl": "",
-                "es": ""
+                "es": "Magenta místico",
+                "zh-TW": "北極光"
             },
             "color_code": "T7",
             "fila_color": [
@@ -6747,18 +7027,19 @@
             "fila_color_type": "多拼色",
             "fila_type": "PLA Silk",
             "fila_color_name": {
-                "de": "",
+                "de": "Phantomblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "팬텀 블루",
+                "ja": "ファントム ブルー",
                 "en": "Phantom Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu fantôme",
                 "hu": "",
                 "zh": "幻影蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul fantasma",
+                "zh-TW": "幻影藍"
             },
             "color_code": "T9",
             "fila_color": [
@@ -6772,18 +7053,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Kristallblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "크리스탈 블루",
+                "ja": "クリスタル ブルー",
                 "en": "Crystal Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu cristal",
                 "hu": "",
                 "zh": "水晶蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul cristal",
+                "zh-TW": "水晶藍"
             },
             "color_code": "B1",
             "fila_color": [
@@ -6796,18 +7078,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Quecksilber",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "퀵실버",
+                "ja": "クイックシルバー",
                 "en": "Quicksilver",
                 "it": "",
-                "fr": "",
+                "fr": "Argent vif",
                 "hu": "",
                 "zh": "水银色",
                 "nl": "",
-                "es": ""
+                "es": "Plateado mercurio",
+                "zh-TW": "水銀色"
             },
             "color_code": "D0",
             "fila_color": [
@@ -6820,18 +7103,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 85A",
             "fila_color_name": {
-                "de": "",
+                "de": "Rosébeige/Hautfarbe",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "로즈 베이지/살구색",
+                "ja": "ローズ ベージュ／ペール オレンジ",
                 "en": "Rose Beige/Flesh",
                 "it": "",
-                "fr": "",
+                "fr": "Beige rosé/Chair",
                 "hu": "",
                 "zh": "肤色",
                 "nl": "",
-                "es": ""
+                "es": "Beige rosado/Carne",
+                "zh-TW": "膚色"
             },
             "color_code": "P0",
             "fila_color": [
@@ -6844,18 +7128,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Traubengelee",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "포도 젤리",
+                "ja": "グレープ ゼリー",
                 "en": "Grape Jelly",
                 "it": "",
-                "fr": "",
+                "fr": "Gelée de raisin",
                 "hu": "",
                 "zh": "果冻紫",
                 "nl": "",
-                "es": ""
+                "es": "Gelatina de uva",
+                "zh-TW": "果凍紫"
             },
             "color_code": "P1",
             "fila_color": [
@@ -6868,18 +7153,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 85A",
             "fila_color_name": {
-                "de": "",
+                "de": "Schwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블랙",
+                "ja": "ブラック",
                 "en": "Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir",
                 "hu": "",
                 "zh": "黑色",
                 "nl": "",
-                "es": ""
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K0",
             "fila_color": [
@@ -6892,18 +7178,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 85A",
             "fila_color_name": {
-                "de": "",
+                "de": "Limettengrün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "라임 그린",
+                "ja": "ライム グリーン",
                 "en": "Lime Green",
                 "it": "",
-                "fr": "",
+                "fr": "Vert citron",
                 "hu": "",
                 "zh": "苹果绿",
                 "nl": "",
-                "es": ""
+                "es": "Verde lima",
+                "zh-TW": "蘋果綠"
             },
             "color_code": "G1",
             "fila_color": [
@@ -6916,18 +7203,19 @@
             "fila_color_type": "单色",
             "fila_type": "TPU 90A",
             "fila_color_name": {
-                "de": "",
+                "de": "Kakaobraun",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "코코아 브라운",
+                "ja": "ココア ブラウン",
                 "en": "Cocoa Brown",
                 "it": "",
-                "fr": "",
+                "fr": "Marron cacao",
                 "hu": "",
                 "zh": "皮革棕",
                 "nl": "",
-                "es": ""
+                "es": "Marrón cacao",
+                "zh-TW": "皮革棕"
             },
             "color_code": "N0",
             "fila_color": [
@@ -6940,18 +7228,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Schwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블랙",
+                "ja": "ブラック",
                 "en": "Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir",
                 "hu": "",
                 "zh": "黑色",
                 "nl": "",
-                "es": ""
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K00",
             "fila_color": [
@@ -6964,18 +7253,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "화이트",
+                "ja": "ホワイト",
                 "en": "White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc",
                 "hu": "",
                 "zh": "白色",
                 "nl": "",
-                "es": ""
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W00",
             "fila_color": [
@@ -6988,18 +7278,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Grau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "그레이",
+                "ja": "グレー",
                 "en": "Gray",
                 "it": "",
-                "fr": "",
+                "fr": "Gris",
                 "hu": "",
                 "zh": "灰色",
                 "nl": "",
-                "es": ""
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D00",
             "fila_color": [
@@ -7012,18 +7303,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Gelb",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "옐로우",
+                "ja": "イエロー",
                 "en": "Yellow",
                 "it": "",
-                "fr": "",
+                "fr": "Jaune",
                 "hu": "",
                 "zh": "黄色",
                 "nl": "",
-                "es": ""
+                "es": "Amarillo",
+                "zh-TW": "黃色"
             },
             "color_code": "Y00",
             "fila_color": [
@@ -7036,18 +7328,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Rot",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "레드",
+                "ja": "レッド",
                 "en": "Red",
                 "it": "",
-                "fr": "",
+                "fr": "Rouge",
                 "hu": "",
                 "zh": "红色",
                 "nl": "",
-                "es": ""
+                "es": "Rojo",
+                "zh-TW": "紅色"
             },
             "color_code": "R00",
             "fila_color": [
@@ -7060,18 +7353,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Reflexblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "리플렉스 블루",
+                "ja": "リフレックス ブルー",
                 "en": "Reflex Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu Reflex",
                 "hu": "",
                 "zh": "深蓝色",
                 "nl": "",
-                "es": ""
+                "es": "Azul Reflex",
+                "zh-TW": "深藍色"
             },
             "color_code": "B00",
             "fila_color": [
@@ -7084,18 +7378,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Dunkelbraun",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "다크 브라운",
+                "ja": "ダーク ブラウン",
                 "en": "Dark Brown",
                 "it": "",
-                "fr": "",
+                "fr": "Marron foncé",
                 "hu": "",
                 "zh": "深棕色",
                 "nl": "",
-                "es": ""
+                "es": "Marrón oscuro",
+                "zh-TW": "深棕色"
             },
             "color_code": "N00",
             "fila_color": [
@@ -7108,18 +7403,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Grün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "그린",
+                "ja": "グリーン",
                 "en": "Green",
                 "it": "",
-                "fr": "",
+                "fr": "Vert",
                 "hu": "",
                 "zh": "绿色",
                 "nl": "",
-                "es": ""
+                "es": "Verde",
+                "zh-TW": "綠色"
             },
             "color_code": "G00",
             "fila_color": [
@@ -7132,18 +7428,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Orange",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "오렌지",
+                "ja": "オレンジ",
                 "en": "Orange",
                 "it": "",
-                "fr": "",
+                "fr": "Orange",
                 "hu": "",
                 "zh": "橙色",
                 "nl": "",
-                "es": ""
+                "es": "Naranja",
+                "zh-TW": "橙色"
             },
             "color_code": "A00",
             "fila_color": [
@@ -7156,18 +7453,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Tannengrün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "파인 그린",
+                "ja": "パイン グリーン",
                 "en": "Pine Green",
                 "it": "",
-                "fr": "",
+                "fr": "Vert pin",
                 "hu": "",
                 "zh": "墨绿色",
                 "nl": "",
-                "es": ""
+                "es": "Verde pino",
+                "zh-TW": "墨綠色"
             },
             "color_code": "G01",
             "fila_color": [
@@ -7180,18 +7478,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Marineblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "네이비 블루",
+                "ja": "ネイビー ブルー",
                 "en": "Navy Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu marine",
                 "hu": "",
                 "zh": "湖蓝色",
                 "nl": "",
-                "es": ""
+                "es": "Azul marino oscuro",
+                "zh-TW": "湖藍色"
             },
             "color_code": "B01",
             "fila_color": [
@@ -7204,18 +7503,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Nebelblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "미스티 블루",
+                "ja": "ミスティ ブルー",
                 "en": "Misty Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu brume",
                 "hu": "",
                 "zh": "蓝灰色",
                 "nl": "",
-                "es": ""
+                "es": "Azul bruma",
+                "zh-TW": "藍灰色"
             },
             "color_code": "D01",
             "fila_color": [
@@ -7228,18 +7528,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Basic",
             "fila_color_name": {
-                "de": "",
+                "de": "Dunkelbeige",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "다크 베이지",
+                "ja": "ダーク ベージュ",
                 "en": "Dark Beige",
                 "it": "",
-                "fr": "",
+                "fr": "Beige foncé",
                 "hu": "",
                 "zh": "深米色",
                 "nl": "",
-                "es": ""
+                "es": "Beige oscuro",
+                "zh-TW": "深米色"
             },
             "color_code": "Y01",
             "fila_color": [
@@ -7252,18 +7553,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Pure",
             "fila_color_name": {
-                "de": "",
+                "de": "Reinweiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "퓨어 화이트",
+                "ja": "ピュア ホワイト",
                 "en": "Pure White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc pur",
                 "hu": "",
                 "zh": "纯净白",
                 "nl": "",
-                "es": ""
+                "es": "Blanco puro",
+                "zh-TW": "純淨白"
             },
             "color_code": "W00",
             "fila_color": [
@@ -7276,18 +7578,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Pure",
             "fila_color_name": {
-                "de": "",
+                "de": "Tiefschwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "앱솔루트 블랙",
+                "ja": "アブソリュート ブラック",
                 "en": "Absolute Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir absolu",
                 "hu": "",
                 "zh": "纯净黑",
                 "nl": "",
-                "es": ""
+                "es": "Negro absoluto",
+                "zh-TW": "純淨黑"
             },
             "color_code": "K00",
             "fila_color": [
@@ -7300,18 +7603,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Pure",
             "fila_color_name": {
-                "de": "",
+                "de": "Milchrosa",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "밀키 핑크",
+                "ja": "ミルキー ピンク",
                 "en": "Milky Pink",
                 "it": "",
-                "fr": "",
+                "fr": "Rose laiteux",
                 "hu": "",
                 "zh": "水玉粉",
                 "nl": "",
-                "es": ""
+                "es": "Rosa lechoso",
+                "zh-TW": "水玉粉"
             },
             "color_code": "P00",
             "fila_color": [
@@ -7324,18 +7628,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Pure",
             "fila_color_name": {
-                "de": "",
+                "de": "Babyblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "베이비 블루",
+                "ja": "ベイビー ブルー",
                 "en": "Baby Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu layette",
                 "hu": "",
                 "zh": "雪山蓝",
                 "nl": "",
-                "es": ""
+                "es": "Azul bebé",
+                "zh-TW": "雪山藍"
             },
             "color_code": "B00",
             "fila_color": [
@@ -7348,18 +7653,19 @@
             "fila_color_type": "单色",
             "fila_type": "PLA Pure",
             "fila_color_name": {
-                "de": "",
+                "de": "Apricot",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "살구색",
+                "ja": "アプリコット",
                 "en": "Apricot",
                 "it": "",
-                "fr": "",
+                "fr": "Abricot",
                 "hu": "",
                 "zh": "杏子黄",
                 "nl": "",
-                "es": ""
+                "es": "Albaricoque",
+                "zh-TW": "杏子黃"
             },
             "color_code": "A00",
             "fila_color": [
@@ -7372,18 +7678,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Weiß",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "화이트",
+                "ja": "ホワイト",
                 "en": "White",
                 "it": "",
-                "fr": "",
+                "fr": "Blanc",
                 "hu": "",
                 "zh": "白色",
                 "nl": "",
-                "es": ""
+                "es": "Blanco",
+                "zh-TW": "白色"
             },
             "color_code": "W00",
             "fila_color": [
@@ -7396,18 +7703,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Schwarz",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "블랙",
+                "ja": "ブラック",
                 "en": "Black",
                 "it": "",
-                "fr": "",
+                "fr": "Noir",
                 "hu": "",
                 "zh": "黑色",
                 "nl": "",
-                "es": ""
+                "es": "Negro",
+                "zh-TW": "黑色"
             },
             "color_code": "K00",
             "fila_color": [
@@ -7420,18 +7728,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Limette",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "라임",
+                "ja": "ライム",
                 "en": "Lime",
                 "it": "",
-                "fr": "",
+                "fr": "Citron vert",
                 "hu": "",
                 "zh": "黄绿色",
                 "nl": "",
-                "es": ""
+                "es": "Lima",
+                "zh-TW": "黃綠色"
             },
             "color_code": "G00",
             "fila_color": [
@@ -7444,18 +7753,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Grau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "그레이",
+                "ja": "グレー",
                 "en": "Gray",
                 "it": "",
-                "fr": "",
+                "fr": "Gris",
                 "hu": "",
                 "zh": "灰色",
                 "nl": "",
-                "es": ""
+                "es": "Gris",
+                "zh-TW": "灰色"
             },
             "color_code": "D00",
             "fila_color": [
@@ -7468,18 +7778,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Pink",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "핑크",
+                "ja": "ピンク",
                 "en": "Pink",
                 "it": "",
-                "fr": "",
+                "fr": "Rose",
                 "hu": "",
                 "zh": "粉色",
                 "nl": "",
-                "es": ""
+                "es": "Rosa",
+                "zh-TW": "粉紅色"
             },
             "color_code": "P00",
             "fila_color": [
@@ -7492,18 +7803,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Babyblau",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "베이비 블루",
+                "ja": "ベイビー ブルー",
                 "en": "Baby Blue",
                 "it": "",
-                "fr": "",
+                "fr": "Bleu layette",
                 "hu": "",
                 "zh": "浅蓝色",
                 "nl": "",
-                "es": ""
+                "es": "Azul bebé",
+                "zh-TW": "淺藍色"
             },
             "color_code": "B00",
             "fila_color": [
@@ -7516,18 +7828,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Violett",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "바이올렛",
+                "ja": "バイオレット",
                 "en": "Violet",
                 "it": "",
-                "fr": "",
+                "fr": "Violet",
                 "hu": "",
                 "zh": "紫罗兰",
                 "nl": "",
-                "es": ""
+                "es": "Violeta",
+                "zh-TW": "紫羅蘭"
             },
             "color_code": "P02",
             "fila_color": [
@@ -7540,18 +7853,19 @@
             "fila_color_type": "单色",
             "fila_type": "PETG Matte",
             "fila_color_name": {
-                "de": "",
+                "de": "Avocadogrün",
                 "sv": "",
                 "pt": "",
-                "ko": "",
-                "ja": "",
+                "ko": "아보카도 그린",
+                "ja": "アボカド グリーン",
                 "en": "Avocado Green",
                 "it": "",
-                "fr": "",
+                "fr": "Vert avocat",
                 "hu": "",
                 "zh": "牛油果绿",
                 "nl": "",
-                "es": ""
+                "es": "Verde aguacate",
+                "zh-TW": "酪梨綠"
             },
             "color_code": "G01",
             "fila_color": [

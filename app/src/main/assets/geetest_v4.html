@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -8,20 +8,20 @@
   #wrap { display: flex; align-items: center; justify-content: center; min-height: 100%; box-sizing: border-box; padding: 12px; }
   #tip { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #9aa0a6; font-size: 14px; text-align: center; }
 </style>
-<script src="https://static.geetest.com/v4/gt4.js"></script>
 </head>
 <body>
-<div id="wrap"><div id="tip">加载验证 / Loading…</div></div>
+<div id="wrap"><div id="tip">{{loading}}</div></div>
+<script src="https://static.geetest.com/v4/gt4.js"></script>
 <script>
   function post(name, payload) {
     try { if (window.BrrCaptcha && typeof BrrCaptcha[name] === 'function') BrrCaptcha[name](payload || ''); } catch (e) {}
   }
-  // 由原生侧在页面加载完成后调用：startCaptcha("<captchaId>")
-  window.startCaptcha = function (captchaId) {
+  // 由原生侧在页面加载完成后调用：startCaptcha(captchaId, language)
+  window.startCaptcha = function (captchaId, language) {
     try {
       if (typeof initGeetest4 !== 'function') { post('onError', 'sdk_not_loaded'); return; }
       initGeetest4(
-        { captchaId: captchaId, product: 'bind', language: 'zho' },
+        { captchaId: captchaId, product: 'bind', language: language },
         function (captcha) {
           captcha.onReady(function () {
             var tip = document.getElementById('tip');

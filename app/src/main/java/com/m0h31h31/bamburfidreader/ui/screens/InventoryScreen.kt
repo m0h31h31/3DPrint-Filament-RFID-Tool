@@ -1,6 +1,9 @@
 package com.m0h31h31.bamburfidreader.ui.screens
 
 import com.m0h31h31.bamburfidreader.ui.components.AppAlertDialog
+import android.content.Context
+import android.widget.Toast
+import com.m0h31h31.bamburfidreader.logging.logDebug
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,11 +36,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -45,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
 import com.m0h31h31.bamburfidreader.model.InventoryItem
 import com.m0h31h31.bamburfidreader.R
+import com.m0h31h31.bamburfidreader.ui.components.localizedDescription
+import com.m0h31h31.bamburfidreader.localizeColorType
 import com.m0h31h31.bamburfidreader.ui.components.AppIcons
 import com.m0h31h31.bamburfidreader.ui.components.AppLinearProgressIndicator
 import com.m0h31h31.bamburfidreader.ui.components.ColorSwatch
@@ -56,11 +65,26 @@ import com.m0h31h31.bamburfidreader.ui.components.neuBackground
 import com.m0h31h31.bamburfidreader.ui.theme.AppUiStyle
 import com.m0h31h31.bamburfidreader.ui.theme.BambuRfidReaderTheme
 import com.m0h31h31.bamburfidreader.ui.theme.LocalAppUiStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 private val inventoryItemShape = RoundedCornerShape(24.dp)
+
+internal suspend fun <T : Any> inventoryOperation(context: Context, action: () -> T): T? {
+    return try {
+        withContext(Dispatchers.IO) { action() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logDebug("Inventory operation failed: ${e.message}")
+        val label = if (e is android.database.sqlite.SQLiteFullException) R.string.failure_storage_full
+            else R.string.failure_database
+        Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+        null
+    }
+}
 
 private fun tokenizeInventorySearchQuery(input: String): List<String> {
     val tokens = mutableListOf<String>()
@@ -97,7 +121,7 @@ private fun tokenizeInventorySearchQuery(input: String): List<String> {
     return tokens.map { it.lowercase() }.filter { it.isNotBlank() }
 }
 
-private fun matchesInventoryQuery(item: InventoryItem, tokens: List<String>): Boolean {
+private fun matchesInventoryQuery(item: InventoryItem, tokens: List<String>, context: Context): Boolean {
     if (tokens.isEmpty()) return true
 
     val fields = buildList {
@@ -105,18 +129,22 @@ private fun matchesInventoryQuery(item: InventoryItem, tokens: List<String>): Bo
         add(item.materialType)
         add(item.materialDetailedType)
         add(item.colorName)
+        add(item.colorNameEn)
+        add(item.resolvedColorName())
         add(item.filaColorCode)
         add(item.colorCode)
         add(item.colorType)
+        add(localizeColorType(item.colorType, context))
         add(item.colorValues.joinToString(separator = ","))
         add(item.productionDate)
         add(item.remainingPercent.toString())
-        add(String.format(Locale.ROOT, "%.1f", item.remainingPercent))
+        add(context.getString(R.string.format_percent_decimal, item.remainingPercent))
         add(item.originalMaterial)
         add(item.notes)
         item.remainingGrams?.let { grams ->
             add(grams.toString())
             add("${grams}g")
+            add("$grams${context.getString(R.string.unit_grams)}")
         }
     }.map { it.lowercase() }
 
@@ -143,22 +171,41 @@ fun InventoryScreen(
     var sortDescending by remember { mutableStateOf(true) }
     val lazyListState = rememberLazyListState()
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+
     LaunchedEffect(dbHelper, refreshKey) {
-        allItems = if (dbHelper != null) {
-            withContext(Dispatchers.IO) {
-                dbHelper.getAllInventory(dbHelper.readableDatabase)
-            }
+        if (dbHelper == null) {
+            allItems = emptyList()
         } else {
-            emptyList()
+            inventoryOperation(context) { dbHelper.getAllInventory(dbHelper.readableDatabase) }
+                ?.let { allItems = it }
         }
     }
 
-    val items = remember(allItems, query, sortByRemaining, sortDescending) {
+    fun saveChange(write: (FilamentDbHelper) -> Unit) {
+        if (saving || dbHelper == null) return
+        saving = true
+        scope.launch {
+            try {
+                if (inventoryOperation(context) { write(dbHelper) } != null) {
+                    pendingDelete = null
+                    pendingEdit = null
+                    refreshKey++
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    val items = remember(allItems, query, sortByRemaining, sortDescending, LocalConfiguration.current.locales) {
         val tokens = tokenizeInventorySearchQuery(query)
         val inventoryItems = if (tokens.isEmpty()) {
             allItems
         } else {
-            allItems.filter { item -> matchesInventoryQuery(item, tokens) }
+            allItems.filter { item -> matchesInventoryQuery(item, tokens, context) }
         }
         if (sortByRemaining) {
             if (sortDescending) {
@@ -173,7 +220,7 @@ fun InventoryScreen(
         }
     }
 
-    LaunchedEffect(query, refreshKey, sortByRemaining, sortDescending) {
+    LaunchedEffect(query, sortByRemaining, sortDescending) {
         // 数据更新后滚动到列表顶部
         lazyListState.scrollToItem(0)
     }
@@ -194,28 +241,24 @@ fun InventoryScreen(
 
     if (pendingDelete != null) {
         AppAlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { if (!saving) pendingDelete = null },
             title = { Text(text = stringResource(R.string.dialog_delete_title)) },
             text = { Text(text = stringResource(R.string.dialog_delete_message)) },
             confirmButton = {
                 TextButton(
+                    enabled = !saving,
                     onClick = {
                         val target = pendingDelete
-                        if (target != null) {
-                            val db = dbHelper?.writableDatabase
-                            if (db != null) {
-                                dbHelper.deleteTrayInventory(db, target.trayUid)
-                            }
-                            allItems = allItems.filter { it.trayUid != target.trayUid }
+                        if (target != null) saveChange {
+                            it.deleteTrayInventory(it.writableDatabase, target.trayUid)
                         }
-                        pendingDelete = null
                     }
                 ) {
                     Text(text = stringResource(R.string.action_delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
+                TextButton(enabled = !saving, onClick = { pendingDelete = null }) {
                     Text(text = stringResource(R.string.action_cancel))
                 }
             }
@@ -223,7 +266,7 @@ fun InventoryScreen(
     }
     if (pendingEdit != null) {
         AppAlertDialog(
-            onDismissRequest = { pendingEdit = null },
+            onDismissRequest = { if (!saving) pendingEdit = null },
             title = { Text(text = stringResource(R.string.inventory_edit_title)) },
             text = {
                 Column(
@@ -233,6 +276,7 @@ fun InventoryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
+                            modifier = Modifier.localizedDescription(R.string.weight_decrease_gram),
                             onClick = {
                                 val target = pendingEdit
                                 if (target != null && editTotalGrams > 0) {
@@ -242,40 +286,35 @@ fun InventoryScreen(
                                     editPercent = (clamped * 100f / editTotalGrams)
                                 }
                             },
-                            enabled = pendingEdit != null && editTotalGrams > 0
+                            enabled = !saving && editTotalGrams > 0
                         ) {
                             Text(text = "-")
                         }
                         TextField(
                             value = editGrams?.toString() ?: "",
+                            enabled = !saving,
+                            isError = editGrams == null && pendingEdit?.remainingGrams != null,
                             onValueChange = { text ->
                                 val digits = text.filter { it.isDigit() }
-                                val parsed = digits.toIntOrNull()
-                                editGrams = if (parsed != null && editTotalGrams > 0) {
-                                    parsed.coerceIn(0, editTotalGrams)
-                                } else {
-                                    parsed // null → 显示空白；editTotalGrams=0时不限制
-                                }
-                                val target = pendingEdit
-                                if (target != null && editTotalGrams > 0) {
-                                    editPercent = ((editGrams ?: 0) * 100f / editTotalGrams)
-                                }
+                                editGrams = digits.toIntOrNull()?.coerceIn(0, editTotalGrams)
+                                editPercent = editGrams?.let { it * 100f / editTotalGrams }
+                                    ?: pendingEdit?.remainingPercent ?: 0f
                             },
                             label = { Text(text = stringResource(R.string.inventory_remaining_grams_label)) },
                             singleLine = true,
                             modifier = modifier.weight(1f)
                         )
                         Button(
+                            modifier = Modifier.localizedDescription(R.string.weight_increase_gram),
                             onClick = {
                                 val target = pendingEdit
                                 if (target != null && editTotalGrams > 0) {
-                                    val next = (editGrams ?: 0) + 1
-                                    val clamped = next.coerceAtMost(editTotalGrams)
+                                    val clamped = (editGrams ?: 0).coerceAtMost(editTotalGrams - 1) + 1
                                     editGrams = clamped
                                     editPercent = (clamped * 100f / editTotalGrams)
                                 }
                             },
-                            enabled = pendingEdit != null && editTotalGrams > 0
+                            enabled = !saving && editTotalGrams > 0
                         ) {
                             Text(text = "+")
                         }
@@ -294,17 +333,18 @@ fun InventoryScreen(
                                 }
                             },
                             valueRange = 0f..editTotalGrams.toFloat(),
-                            enabled = pendingEdit != null && editTotalGrams > 0,
-                            modifier = Modifier.weight(1f)
+                            enabled = !saving && editTotalGrams > 0,
+                            modifier = Modifier.weight(1f).localizedDescription(R.string.inventory_remaining_grams_label)
                         )
                         Text(
-                            text = String.format("%.1f%%", editPercent),
+                            text = stringResource(R.string.format_percent_decimal, editPercent),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(start = 8.dp)
                         )
                     }
                     TextField(
                         value = editOriginalMaterial,
+                        enabled = !saving,
                         onValueChange = { editOriginalMaterial = it },
                         label = { Text(stringResource(R.string.inventory_original_material_label)) },
                         singleLine = true,
@@ -312,6 +352,7 @@ fun InventoryScreen(
                     )
                     TextField(
                         value = editNotes,
+                        enabled = !saving,
                         onValueChange = { editNotes = it },
                         label = { Text(stringResource(R.string.inventory_notes_label)) },
                         singleLine = true,
@@ -321,35 +362,25 @@ fun InventoryScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !saving && (editGrams != null || pendingEdit?.remainingGrams == null),
                     onClick = {
                         val target = pendingEdit
                         if (target != null) {
-                            val db = dbHelper?.writableDatabase
-                            if (db != null) {
-                                dbHelper.upsertTrayRemaining(db, target.trayUid, editPercent, editGrams)
-                                dbHelper.upsertTrayNotes(db, target.trayUid, editOriginalMaterial, editNotes)
-                            }
-                            allItems = allItems.map {
-                                if (it.trayUid == target.trayUid) {
-                                    it.copy(
-                                        remainingPercent = editPercent,
-                                        remainingGrams = editGrams,
-                                        originalMaterial = editOriginalMaterial,
-                                        notes = editNotes
-                                    )
-                                } else {
-                                    it
-                                }
-                            }
+                            val edited = target.copy(
+                                remainingPercent = editPercent,
+                                remainingGrams = editGrams,
+                                originalMaterial = editOriginalMaterial,
+                                notes = editNotes
+                            )
+                            saveChange { it.updateInventoryItem(it.writableDatabase, target, edited) }
                         }
-                        pendingEdit = null
                     }
                 ) {
                     Text(text = stringResource(R.string.action_confirm))
                 }
             },
             dismissButton = {
-                Button(onClick = { pendingEdit = null }) {
+                Button(enabled = !saving, onClick = { pendingEdit = null }) {
                     Text(text = stringResource(R.string.action_cancel))
                 }
             }
@@ -418,30 +449,26 @@ fun InventoryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(items, key = { it.trayUid }) { item ->
+                        val currentItem by rememberUpdatedState(item)
                         @Suppress("DEPRECATION")
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { value ->
-                                if (value == SwipeToDismissBoxValue.EndToStart) {
-                                    // 右滑删除
-                                    if (pendingDelete == null) {
-                                        pendingDelete = item
+                                if (!saving && pendingDelete == null && pendingEdit == null) {
+                                    val target = currentItem
+                                    if (value == SwipeToDismissBoxValue.EndToStart) {
+                                        pendingDelete = target
+                                    } else if (value == SwipeToDismissBoxValue.StartToEnd) {
+                                        pendingEdit = target
+                                        editPercent = target.remainingPercent
+                                        editGrams = target.remainingGrams
+                                        // Older inventory rows may predate the recorded spool weight.
+                                        editTotalGrams = target.totalWeightGrams?.takeIf { it > 0 }
+                                            ?: maxOf(1000, target.remainingGrams ?: 0)
+                                        editOriginalMaterial = target.originalMaterial
+                                        editNotes = target.notes
                                     }
-                                    false
-                                } else if (value == SwipeToDismissBoxValue.StartToEnd) {
-                                // 左滑编辑
-                                if (pendingEdit == null) {
-                                    pendingEdit = item
-                                    editPercent = item.remainingPercent
-                                    editGrams = item.remainingGrams
-                                    // 假设总克重为1000g，实际应用中可能需要从数据库中获取
-                                    editTotalGrams = 1000
-                                    editOriginalMaterial = item.originalMaterial
-                                    editNotes = item.notes
                                 }
                                 false
-                            } else {
-                                false
-                            }
                             }
                         )
                         SwipeToDismissBox(

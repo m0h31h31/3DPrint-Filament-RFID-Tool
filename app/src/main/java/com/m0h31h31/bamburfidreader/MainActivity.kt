@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
@@ -66,13 +67,13 @@ import com.m0h31h31.bamburfidreader.ui.theme.ThemeMode
 import com.m0h31h31.bamburfidreader.ui.theme.BambuRfidReaderTheme
 import com.m0h31h31.bamburfidreader.util.normalizeColorValue
 import androidx.core.content.FileProvider
-import com.m0h31h31.bamburfidreader.data.FILAMENT_DB_NAME
+import com.m0h31h31.bamburfidreader.data.DatabaseBackup
+import com.m0h31h31.bamburfidreader.cost.CostController
 import com.m0h31h31.bamburfidreader.data.FilamentDbHelper
-import com.m0h31h31.bamburfidreader.data.SHARE_TAGS_TABLE
-import com.m0h31h31.bamburfidreader.data.SNAPMAKER_SHARE_TAGS_TABLE
+import com.m0h31h31.bamburfidreader.data.TagDump
+import com.m0h31h31.bamburfidreader.data.CatalogNames
 import com.m0h31h31.bamburfidreader.data.TRAY_UID_TABLE
 import com.m0h31h31.bamburfidreader.data.syncCrealityMaterialDatabase
-import com.m0h31h31.bamburfidreader.data.syncFilamentDatabase
 import com.m0h31h31.bamburfidreader.logging.LogCollector
 import com.m0h31h31.bamburfidreader.logging.logDebug
 import com.m0h31h31.bamburfidreader.model.CModifyRecoveryInfo
@@ -113,8 +114,12 @@ import com.m0h31h31.bamburfidreader.nfc.normalizeNdefDeepLink
 import com.m0h31h31.bamburfidreader.nfc.shouldHandlePassiveNfcRead
 import com.m0h31h31.bamburfidreader.nfc.validateWifiNdefCredentials
 import com.m0h31h31.bamburfidreader.nfc.writeMifareNdefTlv
+import com.m0h31h31.bamburfidreader.utils.NetworkUtils
 import com.m0h31h31.bamburfidreader.utils.AnalyticsReporter
 import com.m0h31h31.bamburfidreader.utils.UpdateInfo
+import com.m0h31h31.bamburfidreader.utils.tagDownloadFailure
+import com.m0h31h31.bamburfidreader.ui.screens.snapmakerMainTypeName
+import com.m0h31h31.bamburfidreader.ui.screens.snapmakerSubTypeName
 import com.m0h31h31.bamburfidreader.utils.ConfigManager
 import java.io.File
 import java.io.FileInputStream
@@ -122,8 +127,6 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
-import net.lingala.zip4j.ZipFile as Zip4jFile
-import net.lingala.zip4j.exception.ZipException as Zip4jException
 import java.io.IOException
 import java.util.UUID
 import java.text.SimpleDateFormat
@@ -135,12 +138,11 @@ import java.util.zip.ZipOutputStream
 import java.util.zip.ZipInputStream
 import javax.crypto.Cipher
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.ceil
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -158,7 +160,7 @@ private const val RW_AUTH_RETRY_COUNT = 2
 private const val RW_BLOCK_RETRY_COUNT = 1
 private const val WRITE_RESUME_MAX_ATTEMPTS = 3
 private const val RW_RECONNECT_DELAY_MS = 35L
-private const val UI_PREFS_NAME = "ui_prefs"
+internal const val UI_PREFS_NAME = "ui_prefs"
 private const val KEY_VOICE_ENABLED = "voice_enabled"
 private const val KEY_UI_STYLE = "ui_style"
 private const val KEY_BOOST_REMIND_LAST_MS = "boost_remind_last_ms"
@@ -184,7 +186,6 @@ private const val KEY_AUTO_DETECT_BRAND = "auto_detect_brand"
 private const val KEY_GLOBAL_NFC_LISTENER = "global_nfc_listener"
 private const val KEY_NOTICE_GUIDE_SHOWN = "notice_guide_shown"
 private const val KEY_LAST_WRITTEN_SOURCE_UID = "last_written_source_uid"
-private const val KEY_LAST_DICT_SYNC_VERSION_CODE = "last_dict_sync_version_code"
 private const val KEY_UI_STYLE_FORCED_VERSION_CODE = "ui_style_forced_version_code"
 private const val FORCE_MINIMAL_UI_STYLE_VERSION_CODE = 318
 
@@ -212,14 +213,6 @@ private val CREALITY_WEIGHT_TO_LENGTH: Map<String, String> =
 // ── 快造 (Snapmaker) RFID 密钥派生盐值 ────────────────────────────────────────
 private val SNAPMAKER_SALT_A = "Snapmaker_qwertyuiop[,.;]".toByteArray(Charsets.US_ASCII)
 private val SNAPMAKER_SALT_B = "Snapmaker_qwertyuiop[,.;]_1q2w3e".toByteArray(Charsets.US_ASCII)
-
-private val SNAPMAKER_MAIN_TYPE_MAP = mapOf(
-    0 to "Reserved", 1 to "PLA", 2 to "PETG", 3 to "ABS", 4 to "TPU", 5 to "PVA"
-)
-private val SNAPMAKER_SUB_TYPE_MAP = mapOf(
-    0 to "Reserved", 1 to "Basic", 2 to "Matte", 3 to "SnapSpeed",
-    4 to "Silk", 5 to "Support", 6 to "HF", 7 to "95A", 8 to "95A HF"
-)
 
 // 快造 RSA 公钥 (PKCS#1 PEM, key version 0‑9)
 private val SNAPMAKER_RSA_KEYS = arrayOf(
@@ -498,13 +491,29 @@ private data class SelfTagPackageExport(
 )
 
 class MainActivity : ComponentActivity() {
+    private var appLanguage by mutableStateOf(AppLanguage.SYSTEM)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withAppLanguage())
+    }
+
+    private fun setLanguage(language: AppLanguage) {
+        if (language == appLanguage) return
+        if (musicLinkResolution != null || readingInProgress.get() || hasPendingNfcWriteOrMaintenanceTask()) {
+            miscStatusMessage = uiString(R.string.write_finish_current_task_first)
+            return
+        }
+        changeLanguage(language)
+        appLanguage = language
+    }
+
     private enum class FeedbackTone {
         SUCCESS,
         FAILURE
     }
 
     private var nfcAdapter: NfcAdapter? = null
-    private var uiState by mutableStateOf(NfcUiState(status = "Waiting for RFID tag"))
+    private var uiState by mutableStateOf(NfcUiState(status = ""))
     private var filamentDbHelper: FilamentDbHelper? = null
     private var voiceEnabled by mutableStateOf(false)
     private var uiStyle by mutableStateOf(DEFAULT_APP_UI_STYLE)
@@ -543,7 +552,7 @@ class MainActivity : ComponentActivity() {
     private var readerBrandStatus by mutableStateOf("")
     private var tts: TextToSpeech? = null
     private var ttsReady by mutableStateOf(false)
-    private var ttsLanguageReady by mutableStateOf(false)
+    private var ttsLocale by mutableStateOf<Locale?>(null)
     private var lastSpokenKey: String? = null
     private var shouldNavigateToReader by mutableStateOf(false)
     private var shouldNavigateToTag by mutableStateOf(false)
@@ -576,6 +585,8 @@ class MainActivity : ComponentActivity() {
     private var nfcCompatibilityStatusMessage by mutableStateOf("")
     private var lastWrittenSourceUidHex = ""
     private var anomalyUids by mutableStateOf<Map<String, Int>>(emptyMap())
+    private var selectedTagUid: String? = null
+    private var copyCountRequest: Job? = null
     private var selectedTagCopyCount by mutableStateOf<Int?>(null)
     private var pendingUpdateInfo by mutableStateOf<UpdateInfo?>(null)
     private var isDownloadingUpdate by mutableStateOf(false)
@@ -588,9 +599,12 @@ class MainActivity : ComponentActivity() {
     // 防止 readerCallback 并发触发导致 "Close other technology first!"。
     private val readingInProgress = AtomicBoolean(false)
     // 防止共享目录重复并发扫描。
-    private val shareLoadingInProgress = AtomicBoolean(false)
-    private val shareLoadStatusRequested = AtomicBoolean(false)
+    private var shareLoadJob: Job? = null
+    private var shareReloadRequested = false
+    private var snapmakerLoadJob: Job? = null
     private var toneGenerator: ToneGenerator? = null
+    private var storageJob: Job? = null
+    private val inventoryWrites = Dispatchers.IO.limitedParallelism(1)
     private val importTagPackageLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri == null) {
@@ -599,11 +613,8 @@ class MainActivity : ComponentActivity() {
             }
             miscStatusMessage = uiString(R.string.misc_importing_tag_package)
             lifecycleScope.launch(Dispatchers.IO) {
-                val message = importTagPackageFromZipUri(uri)
-                withContext(Dispatchers.Main) {
-                    miscStatusMessage = message
-                    refreshShareTagItemsAsync()
-                }
+                val message = importTagPackageFromZipUri(uri, snapmaker = false)
+                withContext(Dispatchers.Main) { miscStatusMessage = message }
             }
         }
     private val importSnapmakerTagPackageLauncher =
@@ -614,12 +625,13 @@ class MainActivity : ComponentActivity() {
             }
             miscStatusMessage = uiString(R.string.misc_importing_tag_package)
             lifecycleScope.launch(Dispatchers.IO) {
-                val message = importSnapmakerTagPackageFromZipUri(uri)
-                withContext(Dispatchers.Main) {
-                    miscStatusMessage = message
-                    refreshSnapmakerShareTagItemsAsync()
-                }
+                val message = importTagPackageFromZipUri(uri, snapmaker = true)
+                withContext(Dispatchers.Main) { miscStatusMessage = message }
             }
+        }
+    private val exportDatabaseLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+            if (uri != null) runStorageTask { backupDatabase(uri) }
         }
     private val importDatabaseLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -627,7 +639,9 @@ class MainActivity : ComponentActivity() {
                 miscStatusMessage = uiString(R.string.db_import_canceled)
                 return@registerForActivityResult
             }
-            miscStatusMessage = importDatabaseFromUri(uri)
+            runStorageTask {
+                importDatabaseFromUri(uri)
+            }
         }
     private val exportTagPackageLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument(SHARE_IMPORT_ZIP_MIME)) { uri: Uri? ->
@@ -680,6 +694,7 @@ class MainActivity : ComponentActivity() {
             debugInfoBuffer.toString()
         }
         runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
             val dialog = debugInfoDialog
             if (dialog == null || !dialog.isShowing) {
                 debugInfoDialog = android.app.AlertDialog.Builder(this)
@@ -728,17 +743,17 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread { writeStatusMessage = status }
                     }
                 } else {
-                    uiString(R.string.copy_write_task_empty)
+                    NfcTaskResult(false, uiString(R.string.copy_write_task_empty))
                 }
-                if (writeResult.contains("成功") || writeResult.contains("success", ignoreCase = true)) {
+                if (writeResult.success) {
                     targetItem?.sourceUid?.let { rememberLastWrittenSourceUid(it) }
                     // 写入成功后自动校验（无需重复贴卡）
                     runOnUiThread { writeStatusMessage = uiString(R.string.copy_write_done_verifying) }
                     val verifyResult = if (targetItem != null) {
                         verifyTagAgainstDump(tag, targetItem)
-                    } else uiString(R.string.copy_verify_task_empty)
+                    } else NfcTaskResult(false, uiString(R.string.copy_verify_task_empty))
                     runOnUiThread {
-                        if (verifyResult.contains("成功") || verifyResult.contains("success", ignoreCase = true)) {
+                        if (verifyResult.success) {
                             playFeedbackTone(FeedbackTone.SUCCESS)
                             if (targetItem != null && targetItem.dbId > 0) {
                                 filamentDbHelper?.writableDatabase?.let { db ->
@@ -756,7 +771,12 @@ class MainActivity : ComponentActivity() {
                                 val copiedUid = targetItem.sourceUid
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     val count = com.m0h31h31.bamburfidreader.utils.AnalyticsReporter.reportUidCopy(applicationContext, copiedUid)
-                                    withContext(Dispatchers.Main) { if (count != null) selectedTagCopyCount = count }
+                                    withContext(Dispatchers.Main) {
+                                        if (count != null && copiedUid == selectedTagUid) {
+                                            copyCountRequest?.cancel()
+                                            selectedTagCopyCount = count
+                                        }
+                                    }
                                 }
                             }
                         } else {
@@ -772,20 +792,25 @@ class MainActivity : ComponentActivity() {
                             }
                             pendingWriteItem = null
                             pendingVerifyItem = targetItem
-                            writeStatusMessage = uiString(R.string.write_success_verify_failed_format, verifyResult)
+                            writeStatusMessage = uiString(R.string.write_success_verify_failed_format, verifyResult.message)
                             // 写入成功（即使校验失败）也上报复制事件
                             if (targetItem != null) {
                                 val copiedUid = targetItem.sourceUid
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     val count = com.m0h31h31.bamburfidreader.utils.AnalyticsReporter.reportUidCopy(applicationContext, copiedUid)
-                                    withContext(Dispatchers.Main) { if (count != null) selectedTagCopyCount = count }
+                                    withContext(Dispatchers.Main) {
+                                        if (count != null && copiedUid == selectedTagUid) {
+                                            copyCountRequest?.cancel()
+                                            selectedTagCopyCount = count
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 } else {
                     runOnUiThread {
-                        writeStatusMessage = writeResult
+                        writeStatusMessage = writeResult.message
                         playFeedbackTone(FeedbackTone.FAILURE)
                     }
                 }
@@ -794,11 +819,11 @@ class MainActivity : ComponentActivity() {
                 val result = if (targetItem != null) {
                     verifyTagAgainstDump(tag, targetItem)
                 } else {
-                    uiString(R.string.copy_verify_task_empty)
+                    NfcTaskResult(false, uiString(R.string.copy_verify_task_empty))
                 }
                 runOnUiThread {
-                    writeStatusMessage = result
-                    if (result.contains("成功") || result.contains("success", ignoreCase = true)) {
+                    writeStatusMessage = result.message
+                    if (result.success) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                         // 校验成功：标记已校验
                         if (targetItem != null && targetItem.dbId > 0) {
@@ -821,11 +846,11 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread { writeStatusMessage = status }
                     }
                 } else {
-                    uiString(R.string.cmodify_task_empty)
+                    NfcTaskResult(false, uiString(R.string.cmodify_task_empty))
                 }
                 runOnUiThread {
-                    writeStatusMessage = result
-                    if (result.contains("成功")) {
+                    writeStatusMessage = result.message
+                    if (result.success) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                         pendingCModifyItem = null
                     } else {
@@ -842,9 +867,9 @@ class MainActivity : ComponentActivity() {
                     writeNdefData(tag, request)
                 } catch (e: Exception) {
                     if (MifareClassicSession.isStaleTagException(e)) {
-                        uiString(R.string.bambu_nfc_retap_format, e.message.orEmpty())
+                        uiString(R.string.bambu_nfc_retap_format, failureReason(e))
                     } else {
-                        uiString(R.string.ndef_write_failed_format, e.message.orEmpty())
+                        uiString(R.string.ndef_write_failed_format, failureReason(e))
                     }
                 }
                 runOnUiThread {
@@ -869,8 +894,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 runOnUiThread {
-                    miscStatusMessage = result
-                    if (result.contains("成功") || result.contains("success", ignoreCase = true)) {
+                    miscStatusMessage = result.message
+                    if (result.success) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                         // 格式化成功：重置对应 share_tags 记录的复制次数和校验标记
                         val trayUid = uiState.trayUidHex
@@ -912,9 +937,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 runOnUiThread {
-                    nfcCompatibilityStatusMessage = result
-                    miscStatusMessage = result
-                    if (result.contains("成功") || result.contains("推荐") || result.contains("success", ignoreCase = true)) {
+                    nfcCompatibilityStatusMessage = result.message
+                    miscStatusMessage = result.message
+                    if (result.success) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                     } else {
                         playFeedbackTone(FeedbackTone.FAILURE)
@@ -923,12 +948,12 @@ class MainActivity : ComponentActivity() {
                 }
                 return@ReaderCallback
             } else if (pendingSnapmakerWriteItem != null) {
-                val targetItem = pendingSnapmakerWriteItem!!
+                val targetItem = pendingSnapmakerWriteItem ?: return@ReaderCallback
                 val writeResult = writeSnapmakerTagFromDump(tag, targetItem) { status ->
                     runOnUiThread { snapmakerWriteStatusMessage = status }
                 }
                 runOnUiThread {
-                    if (writeResult.contains("成功") || writeResult.contains("success", ignoreCase = true)) {
+                    if (writeResult == uiString(R.string.snapmaker_write_success)) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                         if (targetItem.dbId > 0) {
                             filamentDbHelper?.writableDatabase?.let { db ->
@@ -946,11 +971,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else if (pendingCrealityWrite != null) {
-                val target = pendingCrealityWrite!!
+                val target = pendingCrealityWrite ?: return@ReaderCallback
                 val result = writeCrealityTag(tag, target)
                 runOnUiThread {
                     crealityStatusMessage = result
-                    if (result.contains("成功") || result.contains("success", ignoreCase = true)) {
+                    if (result == uiString(R.string.creality_write_success)) {
                         playFeedbackTone(FeedbackTone.SUCCESS)
                         pendingCrealityWrite = null
                     } else {
@@ -1061,33 +1086,34 @@ class MainActivity : ComponentActivity() {
      * 检查并更新配置文件
      */
     private fun checkAndUpdateConfig() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            com.m0h31h31.bamburfidreader.utils.ConfigManager.checkAndUpdateConfig(
-                this@MainActivity
-            ) { message, updateAction ->
-                runOnUiThread {
-                    val builder = android.app.AlertDialog.Builder(this@MainActivity)
-                        .setTitle(getString(R.string.config_update_title))
+        lifecycleScope.launch {
+            ConfigManager.checkAndUpdateConfig(this@MainActivity) { message, updateAction ->
+                if (!isFinishing && !isDestroyed) {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle(R.string.config_update_title)
                         .setMessage(message)
-
-                    if (message == "版本更新请到原地址下载") {
-                        builder.setPositiveButton(getString(R.string.action_got_it), null)
-                    } else {
-                        builder.setPositiveButton(getString(R.string.action_got_it)) { _, _ ->
-                            // 配置落盘和数据库重建较慢，放到后台线程执行
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                updateAction()
-                                withContext(Dispatchers.Main) {
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.action_got_it) { _, _ ->
+                            lifecycleScope.launch {
+                                val result = try {
+                                    withContext(Dispatchers.IO) { updateAction() }
+                                    refreshShareTagItemsAsync()
+                                    R.string.config_update_success
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    logDebug("Catalog update failed: ${e.message}")
+                                    R.string.config_update_failed
+                                }
+                                if (!isFinishing && !isDestroyed) {
                                     android.app.AlertDialog.Builder(this@MainActivity)
-                                        .setTitle(getString(R.string.config_update_result_title))
-                                        .setMessage(getString(R.string.config_update_success))
-                                        .setPositiveButton(getString(R.string.action_got_it), null)
+                                        .setTitle(R.string.config_update_result_title)
+                                        .setMessage(result)
+                                        .setPositiveButton(R.string.action_got_it, null)
                                         .show()
                                 }
                             }
-                        }
-                    }
-                    builder.show()
+                        }.show()
                 }
             }
         }
@@ -1095,6 +1121,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appLanguage = selectedLanguage()
+        // Keep non-Compose formatters and catalog lookups in sync on pre-Android 13 devices.
+        if (Build.VERSION.SDK_INT < 33) {
+            Locale.setDefault(resources.configuration.locales[0])
+        }
         enableEdgeToEdge()
         val uiPrefs = getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
         if (BuildConfig.VERSION_CODE == FORCE_MINIMAL_UI_STYLE_VERSION_CODE &&
@@ -1146,15 +1177,12 @@ class MainActivity : ComponentActivity() {
         filamentDbHelper = FilamentDbHelper(this)
         // 数据库同步和文件统计放到后台线程，避免阻塞首帧
         lifecycleScope.launch(Dispatchers.IO) {
-            filamentDbHelper?.let {
-                syncCrealityMaterialDatabase(this@MainActivity, it)
-            }
-            // 应用升级后强制触发一次 Bambu 字典 re-sync（按 versionCode 去重，每个版本只跑一次），
-            // 使存量字典/库存/分享标签的颜色编码用新归一化逻辑（中间 0 统一）重新匹配。
-            val lastSyncedVersion = uiPrefs.getInt(KEY_LAST_DICT_SYNC_VERSION_CODE, 0)
-            if (lastSyncedVersion != BuildConfig.VERSION_CODE) {
-                filamentDbHelper?.let { syncFilamentDatabase(this@MainActivity, it) }
-                uiPrefs.edit().putInt(KEY_LAST_DICT_SYNC_VERSION_CODE, BuildConfig.VERSION_CODE).apply()
+            try {
+                filamentDbHelper?.let { syncCrealityMaterialDatabase(this@MainActivity, it) }
+                CatalogNames.loadIfNeeded(this@MainActivity)
+            } catch (e: Exception) {
+                logDebug("Catalog initialization failed: ${e.message}")
+                withContext(Dispatchers.Main) { miscStatusMessage = uiString(R.string.config_update_failed) }
             }
             refreshSelfTagCount()
         }
@@ -1195,7 +1223,7 @@ class MainActivity : ComponentActivity() {
                     onStartNfcCompatibilityWriteTest = { enqueueNfcCompatibilityTest(includeWrite = true) },
                     onCancelNfcCompatibilityTest = { cancelNfcCompatibilityTest() },
                     ttsReady = ttsReady,
-                    ttsLanguageReady = ttsLanguageReady,
+                    ttsLanguageReady = ttsLocale != null,
                     onVoiceEnabledChange = {
                         voiceEnabled = it
                         uiPrefs.edit().putBoolean(KEY_VOICE_ENABLED, it).apply()
@@ -1209,6 +1237,8 @@ class MainActivity : ComponentActivity() {
                         uiStyle = it
                         uiPrefs.edit().putString(KEY_UI_STYLE, it.name).apply()
                     },
+                    appLanguage = appLanguage,
+                    onLanguageChange = ::setLanguage,
                     themeMode = themeMode,
                     onThemeModeChange = {
                         themeMode = it
@@ -1346,11 +1376,9 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDownloadTagPackage = { brand, onProgress, onImportStatus ->
-                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        withContext(Dispatchers.IO) {
                             downloadAndImportTagPackage(brand, onProgress, onImportStatus)
                         }
-                        refreshShareTagItemsAsync()
-                        result
                     },
                     onLoadMySharedUids = {
                         com.m0h31h31.bamburfidreader.utils.TagShareUploader.fetchMySharesWithTime(this@MainActivity)
@@ -1383,7 +1411,14 @@ class MainActivity : ComponentActivity() {
                         updateTrayRemaining(trayUid, percent, grams)
                     },
                     dbHelper = filamentDbHelper,
-                    onBackupDatabase = { backupDatabase() },
+                    onBackupDatabase = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runStorageTask { backupDatabase(null) }
+                        } else {
+                            exportDatabaseLauncher.launch(databaseBackupName())
+                            uiString(R.string.tag_export_select_location)
+                        }
+                    },
                     onImportDatabase = { importDatabase() },
                     onClearFuid = { enqueueClearFuidTask() },
                     onCancelClearFuid = {
@@ -1391,8 +1426,8 @@ class MainActivity : ComponentActivity() {
                         miscStatusMessage = uiString(R.string.misc_cancel_format_task)
                         miscStatusMessage
                     },
-                    onClearSelfTags = { clearSelfTagFiles() },
-                    onClearShareTags = { clearShareTagFiles() },
+                    onClearSelfTags = { runStorageTask { clearSelfTagFiles() } },
+                    onClearShareTags = { runStorageTask { clearShareTagFiles() } },
                     onEnqueueCuidTest = { enqueueCuidTestTask() },
                     onCancelCuidTest = {
                         pendingCuidTest = false
@@ -1401,7 +1436,7 @@ class MainActivity : ComponentActivity() {
                         msg
                     },
                     cuidTestInProgress = pendingCuidTest,
-                    onResetDatabase = { resetDatabase() },
+                    onResetDatabase = { runStorageTask { resetDatabase() } },
                     selfTagCount = selfTagCount,
                     miscStatusMessage = miscStatusMessage,
                     onExportTagPackage = {
@@ -1442,7 +1477,7 @@ class MainActivity : ComponentActivity() {
                     formatInProgress = pendingClearFuid,
                     anomalyUids = anomalyUids,
                     onReportAnomaly = { cardUid ->
-                        lifecycleScope.launch(Dispatchers.IO) {
+                        withContext(Dispatchers.IO) {
                             com.m0h31h31.bamburfidreader.utils.AnalyticsReporter.reportAnomaly(applicationContext, cardUid)
                         }
                     },
@@ -1451,10 +1486,12 @@ class MainActivity : ComponentActivity() {
                         syncAnomalyUidsAsync()
                     },
                     onTagSelected = { uid ->
+                        selectedTagUid = uid
                         selectedTagCopyCount = null
-                        lifecycleScope.launch(Dispatchers.IO) {
+                        copyCountRequest?.cancel()
+                        copyCountRequest = lifecycleScope.launch(Dispatchers.IO) {
                             val count = com.m0h31h31.bamburfidreader.utils.AnalyticsReporter.fetchUidCopyCount(applicationContext, uid)
-                            withContext(Dispatchers.Main) { selectedTagCopyCount = count }
+                            withContext(Dispatchers.Main) { if (uid == selectedTagUid) selectedTagCopyCount = count }
                         }
                     },
                     selectedTagCopyCount = selectedTagCopyCount,
@@ -1598,7 +1635,12 @@ class MainActivity : ComponentActivity() {
         }
         writeStatusMessage = uiString(R.string.copy_recovery_searching)
         lifecycleScope.launch(Dispatchers.IO) {
-            val loaded = loadShareTagItems()
+            val loaded = try {
+                shareTagItems.ifEmpty { loadShareTagItems() }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { writeStatusMessage = failureReason(e) }
+                return@launch
+            }
             val matched = loaded.firstOrNull { it.sourceUid.uppercase(Locale.US) == uid }
             withContext(Dispatchers.Main) {
                 shareTagItems = loaded
@@ -1721,6 +1763,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        appLanguage = selectedLanguage()
         logEvent("应用进入前台")
         if (voiceEnabled && !ttsReady) {
             initTts()
@@ -1755,41 +1798,49 @@ class MainActivity : ComponentActivity() {
         uiState = uiState.copy(status = uiString(R.string.status_waiting_tag))
         logEvent("已启用 NFC 读卡模式")
         // 处理从系统NFC分发冷启动时携带的tag（onNewIntent不会在首次启动时触发）
-        val launchTag = intent?.getParcelableExtra<android.nfc.Tag>(NfcAdapter.EXTRA_TAG)
+        val launchTag = intent?.let { androidx.core.content.IntentCompat.getParcelableExtra(it, NfcAdapter.EXTRA_TAG, Tag::class.java) }
         if (launchTag != null) {
             logEvent("从启动Intent中检测到NFC标签，开始处理")
             intent.removeExtra(NfcAdapter.EXTRA_TAG)
-            Thread { readerCallback.onTagDiscovered(launchTag) }.start()
+            lifecycleScope.launch(Dispatchers.IO) { readerCallback.onTagDiscovered(launchTag) }
         }
     }
 
     override fun onPause() {
         super.onPause()
-        nfcAdapter?.disableReaderMode(this)
+        runCatching { nfcAdapter?.disableReaderMode(this) }.onFailure { logDebug("NFC pause: ${it.message}") }
         logEvent("应用进入后台，已关闭 NFC 读卡模式")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val tag = intent.getParcelableExtra<android.nfc.Tag>(NfcAdapter.EXTRA_TAG) ?: return
+        val tag = androidx.core.content.IntentCompat.getParcelableExtra(intent, NfcAdapter.EXTRA_TAG, Tag::class.java) ?: return
         logEvent("通过系统NFC分发收到标签")
-        readerCallback.onTagDiscovered(tag)
+        lifecycleScope.launch(Dispatchers.IO) { readerCallback.onTagDiscovered(tag) }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        logEvent("应用退出，准备打包日志")
-        filamentDbHelper?.close()
+        logEvent("Activity destroyed")
+        debugInfoDialog?.dismiss()
+        debugInfoDialog = null
+        val helper = filamentDbHelper
+        val app = applicationContext
+        val archive = isFinishing && !isChangingConfigurations
+        // Close only after lifecycle jobs (including queued edits) have released SQLite.
+        lifecycleScope.coroutineContext[Job]?.invokeOnCompletion {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { helper?.close() }.onFailure { logDebug("Database close failed: ${it.message}") }
+                if (archive) runCatching { LogCollector.packageLogs(app, automatic = true) }
+            }
+        }
         tts?.stop()
         tts?.shutdown()
         tts = null
         ttsReady = false
-        ttsLanguageReady = false
+        ttsLocale = null
         toneGenerator?.release()
         toneGenerator = null
-        val result = LogCollector.packageLogs(this)
-        logDebug(result)
-        LogCollector.append(this, "I", result)
     }
 
     private fun initialStatus(): String {
@@ -1801,34 +1852,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun saveTrayChange(
+        uid: String,
+        remove: Boolean = false,
+        change: (FilamentDbHelper, SQLiteDatabase) -> Unit,
+        onSuccess: () -> Unit
+    ) {
+        val helper = filamentDbHelper ?: return
+        lifecycleScope.launch {
+            try {
+                // Keep changes in input order. A delayed note must never recreate an outbound tray.
+                withContext(inventoryWrites + NonCancellable) { change(helper, helper.writableDatabase) }
+                if (uiState.trayUidHex == uid) onSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val reason = failureReason(e)
+                if (uiState.trayUidHex == uid) {
+                    uiState = uiState.copy(status = if (remove) {
+                        uiString(R.string.inventory_outbound_failed_detail, reason)
+                    } else reason)
+                }
+            }
+        }
+    }
+
     private fun updateTrayRemaining(trayUidHex: String, percent: Float, grams: Int? = null) {
-        if (trayUidHex.isBlank()) {
-            return
-        }
+        if (trayUidHex.isBlank() || !percent.isFinite()) return
         val updatedPercent = percent.coerceIn(0f, 100f)
-        val dbHelper = filamentDbHelper
-        val db = dbHelper?.writableDatabase
-        if (db != null) {
-            dbHelper.upsertTrayRemaining(db, trayUidHex, updatedPercent, grams)
+        saveTrayChange(trayUidHex, change = { helper, db ->
+            helper.upsertTrayRemaining(db, trayUidHex, updatedPercent, grams)
+        }) {
+            uiState = uiState.copy(remainingPercent = updatedPercent, remainingGrams = grams ?: uiState.remainingGrams)
         }
-        if (uiState.trayUidHex == trayUidHex) {
-            uiState = uiState.copy(
-                remainingPercent = updatedPercent,
-                remainingGrams = grams ?: uiState.remainingGrams
-            )
-        }
-        logDebug("更新耗材余量: $trayUidHex -> $updatedPercent%")
-        LogCollector.append(this, "I", "更新耗材余量: $trayUidHex -> $updatedPercent%")
     }
 
     private fun updateTrayNotes(trayUidHex: String, originalMaterial: String, notes: String) {
         if (trayUidHex.isBlank()) return
-        val dbHelper = filamentDbHelper
-        val db = dbHelper?.writableDatabase
-        if (db != null) {
-            dbHelper.upsertTrayNotes(db, trayUidHex, originalMaterial, notes)
-        }
-        if (uiState.trayUidHex == trayUidHex) {
+        saveTrayChange(trayUidHex, change = { helper, db ->
+            helper.upsertTrayNotes(db, trayUidHex, originalMaterial, notes)
+        }) {
             uiState = uiState.copy(originalMaterial = originalMaterial, notes = notes)
         }
     }
@@ -1838,24 +1901,15 @@ class MainActivity : ComponentActivity() {
             uiState = uiState.copy(status = uiString(R.string.inventory_outbound_failed_uid_missing))
             return
         }
-        val db = filamentDbHelper?.writableDatabase
-        if (db == null) {
+        if (filamentDbHelper == null) {
             uiState = uiState.copy(status = uiString(R.string.inventory_outbound_failed_db_unavailable))
             return
         }
-        try {
-            filamentDbHelper?.deleteTrayInventory(db, trayUidHex)
-            uiState = NfcUiState(
-                status = uiString(R.string.inventory_outbound_success)
-            )
+        saveTrayChange(trayUidHex, remove = true, change = { helper, db ->
+            helper.deleteTrayInventory(db, trayUidHex)
+        }) {
+            uiState = NfcUiState(status = uiString(R.string.inventory_outbound_success))
             logDebug("出库成功: $trayUidHex")
-            LogCollector.append(this, "I", "出库成功: $trayUidHex")
-        } catch (e: Exception) {
-            uiState = uiState.copy(
-                status = uiString(R.string.inventory_outbound_failed_detail, e.message.orEmpty())
-            )
-            logDebug("出库失败: ${e.message}")
-            LogCollector.append(this, "E", "出库失败: ${e.message}")
         }
     }
 
@@ -1865,6 +1919,30 @@ class MainActivity : ComponentActivity() {
 
     private fun uiString(@StringRes id: Int, vararg args: Any): String {
         return if (args.isEmpty()) getString(id) else getString(id, *args)
+    }
+
+    // Platform and library messages stay in diagnostics. The UI uses the current app language.
+    private fun failureReason(error: Throwable): String {
+        logDebug("Operation failed (${error.javaClass.simpleName}): ${error.message}")
+        val label = when (error) {
+            is java.util.zip.ZipException, is net.lingala.zip4j.exception.ZipException,
+            is javax.crypto.AEADBadTagException -> R.string.failure_invalid_archive
+            is java.io.FileNotFoundException -> R.string.failure_file_unavailable
+            is android.database.sqlite.SQLiteFullException -> R.string.failure_storage_full
+            is android.database.sqlite.SQLiteException -> R.string.failure_database
+            is SecurityException -> if (MifareClassicSession.isStaleTagException(error)) {
+                R.string.bambu_nfc_cause_tag_out_of_date
+            } else R.string.failure_permission
+            is IllegalArgumentException -> R.string.failure_invalid_data
+            else -> when (MifareClassicSession.classifyError(error)) {
+                MifareClassicSession.NfcErrorKind.TAG_LOST -> R.string.bambu_nfc_cause_tag_lost
+                MifareClassicSession.NfcErrorKind.TAG_OUT_OF_DATE -> R.string.bambu_nfc_cause_tag_out_of_date
+                MifareClassicSession.NfcErrorKind.TRANSCEIVE_FAILED -> R.string.bambu_nfc_cause_transceive
+                MifareClassicSession.NfcErrorKind.IO_ERROR -> R.string.bambu_nfc_cause_io
+                MifareClassicSession.NfcErrorKind.OTHER -> R.string.bambu_nfc_cause_unknown
+            }
+        }
+        return uiString(label)
     }
 
     private fun playFeedbackTone(type: FeedbackTone) {
@@ -1906,52 +1984,70 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 备份到系统下载目录;排除 share_tags / snapmaker_share_tags 两个表(仅清空其数据,保留表结构)。 */
-    private fun backupDatabase(): String {
-        val dbFile = getDatabasePath(FILAMENT_DB_NAME)
-        if (!dbFile.exists()) {
-            return uiString(R.string.db_file_not_found)
+    private fun runStorageTask(task: () -> String): String {
+        if (storageJob?.isActive == true) return uiString(R.string.storage_working)
+        val progress = uiString(R.string.storage_working)
+        miscStatusMessage = progress
+        storageJob = lifecycleScope.launch {
+            miscStatusMessage = try {
+                withContext(Dispatchers.IO) { task() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failureReason(e)
+            }
         }
-        val tmp = File(cacheDir, "filaments_backup_tmp.db")
+        return progress
+    }
+
+    private fun databaseBackupName() =
+        "filaments_backup_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.db"
+
+    private fun backupDatabase(destination: Uri?): String {
+        val helper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
+        val tmp = File.createTempFile("db_backup_", ".db", cacheDir)
         return try {
-            // 先 checkpoint,确保 WAL 数据已并入主库文件
-            runCatching {
-                filamentDbHelper?.writableDatabase?.rawQuery("PRAGMA wal_checkpoint(FULL)", null)?.use { it.moveToFirst() }
+            DatabaseBackup.export(helper, tmp)
+            fun write(uri: Uri) {
+                val stream = contentResolver.openOutputStream(uri) ?: throw IOException("Cannot open backup")
+                stream.use { out -> tmp.inputStream().use { it.copyTo(out) } }
             }
-            dbFile.copyTo(tmp, overwrite = true)
-            // 清空两个分享表的数据(不备份),并压缩
-            android.database.sqlite.SQLiteDatabase.openDatabase(
-                tmp.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
-            ).use { db ->
-                db.delete(SHARE_TAGS_TABLE, null, null)
-                db.delete(SNAPMAKER_SHARE_TAGS_TABLE, null, null)
-                db.execSQL("VACUUM")
-            }
-            val fileName = "filaments_backup_${
-                java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
-            }.db"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
-                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return uiString(R.string.db_backup_failed)
-                contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
-                    ?: return uiString(R.string.db_backup_failed)
+            if (destination != null) {
+                write(destination)
+                uiString(R.string.db_backup_success)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fileName = databaseBackupName()
+                saveToDownloads(fileName, "application/octet-stream", ::write)
+                uiString(R.string.db_backup_success_download_format, fileName)
             } else {
-                @Suppress("DEPRECATION")
-                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                downloads.mkdirs()
-                tmp.copyTo(File(downloads, fileName), overwrite = true)
+                uiString(R.string.db_backup_failed)
             }
-            uiString(R.string.db_backup_success_download_format, fileName)
         } catch (e: Exception) {
             logDebug("数据库备份失败: ${e.message}")
             uiString(R.string.db_backup_failed)
         } finally {
-            tmp.delete()
+            SQLiteDatabase.deleteDatabase(tmp)
+        }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun saveToDownloads(name: String, mimeType: String, write: (Uri) -> Unit) {
+        val values = ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType)
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("Cannot create download")
+        try {
+            write(uri)
+            values.clear()
+            values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            if (contentResolver.update(uri, values, null, null) == 0) throw IOException("Cannot publish download")
+        } catch (e: Exception) {
+            runCatching { contentResolver.delete(uri, null, null) }
+            throw e
         }
     }
 
@@ -1969,56 +2065,45 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importDatabaseFromUri(uri: Uri): String {
-        val dbFile = getDatabasePath(FILAMENT_DB_NAME)
-        val tmp = File(cacheDir, "filaments_import_tmp.db")
+        val helper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
+        val tmp = File.createTempFile("db_import_", ".db", cacheDir)
         return try {
-            contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                ?: return uiString(R.string.db_import_failed)
-            if (!isSqliteFile(tmp)) {
-                return uiString(R.string.db_import_invalid_file)
-            }
-            filamentDbHelper?.close()
-            // 删除旧 WAL/SHM,避免脏数据并入导入库
-            File(dbFile.parentFile, "$FILAMENT_DB_NAME-wal").delete()
-            File(dbFile.parentFile, "$FILAMENT_DB_NAME-shm").delete()
-            tmp.copyTo(dbFile, overwrite = true)
-            filamentDbHelper = FilamentDbHelper(this)
-            filamentDbHelper?.writableDatabase   // 触发 onUpgrade 迁移(若导入库版本较旧)
+            val stream = contentResolver.openInputStream(uri) ?: return uiString(R.string.db_import_failed)
+            stream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            CostController.withDatabaseRestore { DatabaseBackup.restore(helper, tmp, helper.writableDatabase) }
+            refreshAfterDatabaseChange()
             uiString(R.string.db_import_success)
+        } catch (e: IllegalArgumentException) {
+            uiString(R.string.db_import_invalid_file)
         } catch (e: Exception) {
             logDebug("数据库导入失败: ${e.message}")
             uiString(R.string.db_import_failed)
         } finally {
-            tmp.delete()
-        }
-    }
-
-    /** 校验是否为 SQLite 文件(文件头 "SQLite format 3 ")。 */
-    private fun isSqliteFile(file: File): Boolean {
-        return try {
-            file.inputStream().use { input ->
-                val header = ByteArray(16)
-                if (input.read(header) < 16) return false
-                String(header, Charsets.US_ASCII).startsWith("SQLite format 3")
-            }
-        } catch (_: Exception) {
-            false
+            SQLiteDatabase.deleteDatabase(tmp)
         }
     }
 
     private fun resetDatabase(): String {
-        val dbFile = getDatabasePath(FILAMENT_DB_NAME)
+        val helper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
         return try {
-            filamentDbHelper?.close()
-            if (dbFile.exists()) {
-                dbFile.delete()
-            }
-            filamentDbHelper = FilamentDbHelper(this)
-            filamentDbHelper?.let { syncFilamentDatabase(this, it) }
+            CostController.withDatabaseRestore { DatabaseBackup.reset(helper) }
+            refreshAfterDatabaseChange()
             uiString(R.string.db_reset_success)
         } catch (e: Exception) {
             logDebug("数据库重置失败: ${e.message}")
             uiString(R.string.db_reset_failed)
+        }
+    }
+
+    private fun refreshAfterDatabaseChange() {
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            uiState = NfcUiState(status = initialStatus())
+            shareTagItems = emptyList()
+            snapmakerShareTagItems = emptyList()
+            refreshShareTagItemsAsync()
+            if (snapmakerTagEnabled) refreshSnapmakerShareTagItemsAsync()
+            syncAnomalyUidsAsync()
         }
     }
 
@@ -2038,19 +2123,9 @@ class MainActivity : ComponentActivity() {
         if (export == null) return errorMessage ?: uiString(R.string.tag_export_prepare_failed)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, export.zipName)
-                    put(android.provider.MediaStore.Downloads.MIME_TYPE, SHARE_IMPORT_ZIP_MIME)
-                    put(
-                        android.provider.MediaStore.Downloads.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS
-                    )
+                saveToDownloads(export.zipName, SHARE_IMPORT_ZIP_MIME) { uri ->
+                    writeSelfTagPackageToUri(uri, export) ?: throw IOException("Cannot write tag archive")
                 }
-                val resolver = contentResolver
-                val uri =
-                    resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: return uiString(R.string.tag_export_create_file_failed)
-                writeSelfTagPackageToUri(uri, export) ?: return uiString(R.string.tag_export_open_file_failed)
             } else {
                 exportTagPackageLauncher.launch(export.zipName)
                 return uiString(R.string.tag_export_select_location)
@@ -2058,7 +2133,7 @@ class MainActivity : ComponentActivity() {
             uiString(R.string.tag_export_success_download_format, export.zipName)
         } catch (e: Exception) {
             logDebug("标签数据打包失败: ${e.message}")
-            uiString(R.string.tag_export_failed_format, e.message.orEmpty())
+            uiString(R.string.tag_export_failed_format, failureReason(e))
         }
     }
 
@@ -2070,7 +2145,7 @@ class MainActivity : ComponentActivity() {
             uiString(R.string.tag_export_success_format, export.zipName)
         } catch (e: Exception) {
             logDebug("标签数据打包失败: ${e.message}")
-            uiString(R.string.tag_export_failed_format, e.message.orEmpty())
+            uiString(R.string.tag_export_failed_format, failureReason(e))
         }
     }
 
@@ -2117,118 +2192,20 @@ class MainActivity : ComponentActivity() {
         return digest.take(8).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    /**
-     * 将 URI 内容复制到临时文件，用 zip4j 打开（自动处理加密/非加密），
-     * 返回 (entryName, bytes) 列表。处理完成后删除临时文件。
-     */
-    private fun extractZipEntries(uri: Uri): List<Pair<String, ByteArray>> {
-        val tmp = File(cacheDir, "import_${System.currentTimeMillis()}.zip")
-        try {
-            contentResolver.openInputStream(uri)?.use { inp ->
-                tmp.outputStream().use { inp.copyTo(it) }
-            }
-            val zipFile = Zip4jFile(tmp)
-            if (zipFile.isEncrypted) {
-                zipFile.setPassword(computeTagZipPassword().toCharArray())
-            }
-            val entries = mutableListOf<Pair<String, ByteArray>>()
-            for (header in zipFile.fileHeaders) {
-                if (!header.isDirectory) {
-                    val bytes = zipFile.getInputStream(header).use { it.readBytes() }
-                    entries.add(Pair(header.fileName, bytes))
-                }
-            }
-            return entries
-        } catch (e: Zip4jException) {
-            logDebug("ZIP 解压失败（密码错误或格式不支持）: ${e.message}")
-            return emptyList()
-        } finally {
-            tmp.delete()
-        }
-    }
-
-    private fun importTagPackageFromZipUri(uri: Uri): String {
-        val dbHelper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
-        val db = dbHelper.writableDatabase
+    private fun importTagPackageFromZipUri(uri: Uri, snapmaker: Boolean): String {
         return try {
-            var extractedCount = 0
-            var skippedCount = 0
-            var invalidCount = 0
-            var overwrittenCount = 0
-
-            // 从 DB 加载已有的 file_uid，用于去重（纯 DB 操作）
-            val existingRows = dbHelper.getAllShareTagRows(db)
-            val existingFileUidSet = existingRows.map { it.fileUid.uppercase(Locale.US) }.toMutableSet()
-
-            val zipEntries = extractZipEntries(uri)
-            if (zipEntries.isEmpty() && !(cacheDir.listFiles()?.any { it.name.startsWith("import_") } ?: false)) {
-                return uiString(R.string.tag_import_invalid_zip)
-            }
-            for ((entryName, bytes) in zipEntries) {
-                if (!entryName.lowercase(Locale.US).endsWith(".txt")) continue
-                val incomingUid = File(entryName).nameWithoutExtension.uppercase(Locale.US)
-                val alreadyExists = incomingUid.isNotBlank() && existingFileUidSet.contains(incomingUid)
-
-                if (alreadyExists && !forceOverwriteImport) { skippedCount++; continue }
-
-                val content = String(bytes, Charsets.UTF_8)
-                val rawBlocks = parseHexTagFileStrict(content)
-                if (rawBlocks == null) { invalidCount++; continue }
-                if (!isImportableBambuTag(rawBlocks)) { invalidCount++; continue }
-
-                val preview = NfcTagProcessor.parseForPreview(rawBlocks, filamentDbHelper) { }
-                val trayUid = preview.trayUidHex.trim()
-
-                if (alreadyExists && forceOverwriteImport && incomingUid.isNotBlank()) {
-                    dbHelper.deleteShareTagByFileUid(db, incomingUid)
-                }
-
-                val normalized = content.trim().lines()
-                    .map { it.trim() }.filter { it.isNotBlank() }.take(64).joinToString("\n")
-                val productionDate = extractProductionDate(rawBlocks)
-                val rowId = dbHelper.insertShareTag(
-                    db,
-                    fileUid = incomingUid,
-                    trayUid = trayUid.ifBlank { null },
-                    materialId = preview.materialId.ifBlank { null },
-                    materialType = preview.displayData.type.ifBlank { null },
-                    materialDetailedType = preview.displayData.detailedType.ifBlank { null },
-                    colorUid = preview.displayData.colorCode.ifBlank { null },
-                    filaColorCode = preview.displayData.filaColorCode.ifBlank { null },
-                    colorName = preview.displayData.colorName.ifBlank { null },
-                    colorNameEn = preview.displayData.colorNameEn.ifBlank { null },
-                    colorType = preview.displayData.colorType.ifBlank { null },
-                    colorValues = preview.displayData.colorValues.joinToString(",").ifBlank { null },
-                    rawData = normalized,
-                    productionDate = productionDate
-                )
-                if (rowId >= 0) {
-                    extractedCount++
-                    if (alreadyExists && forceOverwriteImport) overwrittenCount++
-                    if (incomingUid.isNotBlank()) existingFileUidSet.add(incomingUid)
-                } else {
-                    logDebug("insertShareTag conflict for fileUid=$incomingUid")
-                    skippedCount++
-                }
-            }
-
-            when {
-                extractedCount == 0 && skippedCount == 0 && invalidCount == 0 ->
-                    uiString(R.string.tag_import_no_txt_data)
-                extractedCount == 0 ->
-                    uiString(R.string.tag_import_zero_format, invalidCount, skippedCount)
-                forceOverwriteImport ->
-                    uiString(R.string.tag_import_success_overwrite_format, extractedCount, overwrittenCount, invalidCount, skippedCount)
-                else ->
-                    uiString(R.string.tag_import_success_format, extractedCount, invalidCount, skippedCount)
+            val tmp = File.createTempFile("import_", ".zip", cacheDir)
+            try {
+                val input = contentResolver.openInputStream(uri) ?: return uiString(R.string.tag_import_invalid_zip)
+                input.use { from -> tmp.outputStream().use { to -> from.copyTo(to) } }
+                importTagPackageFromZipFile(tmp, snapmaker, localImport = true)
+            } finally {
+                tmp.delete()
             }
         } catch (e: Exception) {
-            logDebug("导入标签包失败: ${e.message}")
-            uiString(R.string.tag_import_failed_format, e.message.orEmpty())
+            uiString(if (snapmaker) R.string.snapmaker_import_failed_format else R.string.tag_import_failed_format, failureReason(e))
         }
     }
-    
-    // ── 在线下载共享标签包 ──────────────────────────────────────────────────────
 
     // ── 在线下载权限检查 ──────────────────────────────────────────────────────
 
@@ -2239,17 +2216,18 @@ class MainActivity : ComponentActivity() {
         return try {
             val url = java.net.URL("$endpoint?install_id=${java.net.URLEncoder.encode(installId, "UTF-8")}")
             val conn = url.openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 10000
-            conn.readTimeout = 10000
-            val code = conn.responseCode
-            val body = if (code in 200..299)
-                conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
-            else
-                conn.errorStream?.use { it.readBytes() }?.toString(Charsets.UTF_8) ?: ""
-            conn.disconnect()
-            val json = org.json.JSONObject(body)
-            if (json.optBoolean("allowed", false)) null
-            else json.optString("reason", getString(R.string.download_tag_package_failed))
+            try {
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.use { NetworkUtils.readInputStream(it, 64 * 1024) }
+                val json = body?.let { org.json.JSONObject(it.toString(Charsets.UTF_8)) }
+                if (code in 200..299 && json?.optBoolean("allowed", false) == true) null
+                else getString(tagDownloadFailure(code, json?.optString("reason").orEmpty(), checkingAccess = true))
+            } finally {
+                conn.disconnect()
+            }
         } catch (e: Exception) {
             logDebug("checkTagDownloadPermission error: ${e.message}")
             getString(R.string.download_tag_package_failed)
@@ -2281,23 +2259,22 @@ class MainActivity : ComponentActivity() {
             logDebug("DL_IMPORT[$brand] ── 开始下载 endpoint=$endpoint")
             val tDl = System.currentTimeMillis()
             val result = com.m0h31h31.bamburfidreader.utils.NetworkUtils.postJsonDownloadToFile(
-                endpoint, payload, tmp, onProgress = onProgress
+                endpoint, payload, tmp, onProgress = { value -> mainHandler.post { onProgress(value) } }
             ) ?: return getString(R.string.download_tag_package_failed)
             logDebug("DL_IMPORT[$brand] ── 下载完成 size=${tmp.length()}B 耗时=${System.currentTimeMillis()-tDl}ms")
 
             val (code, errBody) = result
             if (code !in 200..299) {
                 val detail = try {
-                    org.json.JSONObject(errBody!!.toString(Charsets.UTF_8)).optString("detail", "")
+                    org.json.JSONObject(errBody?.toString(Charsets.UTF_8).orEmpty()).optString("detail", "")
                 } catch (_: Exception) { "" }
-                return if (detail.isNotBlank()) detail
-                       else getString(R.string.download_tag_package_failed)
+                return getString(tagDownloadFailure(code, detail, checkingAccess = false))
             }
             logDebug("DL_IMPORT[$brand] ── 开始导入 file=${tmp.name}")
             val tImp = System.currentTimeMillis()
             val msg = importTagPackageFromZipFile(tmp, snapmaker = brand == "snapmaker") { cur, total ->
                 mainHandler.post {
-                    val pct = if (total > 0) minOf(cur * 100 / total, 99) else 0
+                    val pct = if (total > 0) minOf((cur * 100L / total).toInt(), 99) else 0
                     onProgress(pct)
                     onImportStatus(uiString(R.string.tag_import_progress_format, cur, total))
                 }
@@ -2308,93 +2285,6 @@ class MainActivity : ComponentActivity() {
             tmp.delete()
         }
     }
-
-    /**
-     * 直接从 zip 文件导入标签包（不经过 ContentResolver/FileProvider），
-     * 复用现有解析逻辑，适用于下载后的临时文件。
-     *
-     * 支持两种格式：
-     *  - M0RF 格式（新）：整文件 AES-GCM，一次 PBKDF2 推导 → 毫秒级解密
-     *  - zip4j WZ_AES（旧）：逐条目加密，慢但保留兼容
-     */
-    private fun importTagPackageFromZipFile(
-        zipFile: java.io.File,
-        snapmaker: Boolean,
-        onProgress: ((cur: Int, total: Int) -> Unit)? = null
-    ): String {
-        val dbHelper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
-        val db = dbHelper.writableDatabase
-        return try {
-            val t0 = System.currentTimeMillis()
-            val allBytes = zipFile.readBytes()
-            val isM0RF = allBytes.size >= 4 &&
-                allBytes[0] == 'M'.code.toByte() &&
-                allBytes[1] == '0'.code.toByte() &&
-                allBytes[2] == 'R'.code.toByte() &&
-                allBytes[3] == 'F'.code.toByte()
-            logDebug("DL_IMPORT 检测格式 isM0RF=$isM0RF size=${allBytes.size}B 耗时=${System.currentTimeMillis()-t0}ms")
-
-            val tRead = System.currentTimeMillis()
-            val list = mutableListOf<Pair<String, ByteArray>>()
-
-            if (isM0RF) {
-                // 新格式：M0RF(4) + salt(16) + nonce(12) + AES-GCM ciphertext
-                val salt       = allBytes.copyOfRange(4, 20)
-                val nonce      = allBytes.copyOfRange(20, 32)
-                val ciphertext = allBytes.copyOfRange(32, allBytes.size)
-                val password   = computeTagZipPassword()
-                val keySpec    = PBEKeySpec(password.toCharArray(), salt, 100000, 256)
-                val key        = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(keySpec).encoded
-                val cipher     = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-                val plainZip = cipher.doFinal(ciphertext)
-                logDebug("DL_IMPORT AES-GCM 解密完成 plainSize=${plainZip.size}B 耗时=${System.currentTimeMillis()-tRead}ms")
-                val tZip = System.currentTimeMillis()
-                ZipInputStream(plainZip.inputStream()).use { zis ->
-                    var entry: ZipEntry? = zis.nextEntry
-                    while (entry != null) {
-                        if (!entry.isDirectory) {
-                            list.add(Pair(entry.name, zis.readBytes()))
-                        }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
-                }
-                logDebug("DL_IMPORT M0RF 解压完成 条目=${list.size} 耗时=${System.currentTimeMillis()-tZip}ms")
-            } else {
-                // 旧格式：zip4j WZ_AES 逐条目加密
-                val encrypted = net.lingala.zip4j.ZipFile(zipFile).isEncrypted
-                val password  = if (encrypted) computeTagZipPassword().toCharArray() else null
-                net.lingala.zip4j.io.inputstream.ZipInputStream(
-                    allBytes.inputStream().buffered(65536), password
-                ).use { zis ->
-                    var header = zis.nextEntry
-                    while (header != null) {
-                        if (!header.isDirectory) {
-                            list.add(Pair(header.fileName, zis.readAllBytes()))
-                        }
-                        header = zis.nextEntry
-                    }
-                }
-                logDebug("DL_IMPORT zip4j ZipInputStream(encrypted=$encrypted) 读入完成 条目=${list.size} 耗时=${System.currentTimeMillis()-tRead}ms")
-            }
-
-            val entries: List<Pair<String, ByteArray>> = list
-            val totalBytes = entries.sumOf { it.second.size }
-            logDebug("DL_IMPORT 读入完成 条目=${entries.size} 总字节=${totalBytes}B 总耗时=${System.currentTimeMillis()-t0}ms")
-
-            val tProc = System.currentTimeMillis()
-            val result = if (snapmaker) processSnapmakerZipEntries(entries, db, dbHelper, onProgress)
-                         else processBambuZipEntries(entries, db, dbHelper, onProgress)
-            logDebug("DL_IMPORT process 耗时=${System.currentTimeMillis()-tProc}ms")
-            result
-        } catch (e: Exception) {
-            logDebug("importTagPackageFromZipFile error: ${e.message}")
-            uiString(R.string.tag_import_failed_general_format, e.message.orEmpty())
-        }
-    }
-
-    // ── 快造标签包导入 ──────────────────────────────────────────────────────────
 
     private fun openSnapmakerTagPackagePicker() {
         importSnapmakerTagPackageLauncher.launch(
@@ -2407,210 +2297,130 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun importSnapmakerTagPackageFromZipUri(uri: Uri): String {
-        val dbHelper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
-        val db = dbHelper.writableDatabase
-        return try {
-            var extractedCount = 0
-            var skippedCount = 0
-            var invalidCount = 0
-
-            val existingUids = dbHelper.getAllSnapmakerShareTagUids(db)
-            val existingUidSet = existingUids.map { it.uppercase(Locale.US) }.toMutableSet()
-
-            val zipEntries = extractZipEntries(uri)
-            for ((entryName, bytes) in zipEntries) {
-                if (!entryName.lowercase(Locale.US).endsWith(".txt")) continue
-                val incomingUid = File(entryName).nameWithoutExtension.uppercase(Locale.US)
-                val alreadyExists = incomingUid.isNotBlank() && existingUidSet.contains(incomingUid)
-                if (alreadyExists) { skippedCount++; continue }
-
-                val content = String(bytes, Charsets.UTF_8)
-                val rawBlocks = parseHexTagFileStrict(content)
-                if (rawBlocks == null) { invalidCount++; continue }
-                if (!isValidSnapmakerTag(rawBlocks)) { invalidCount++; continue }
-
-                val fields = parseSnapmakerShareFields(rawBlocks)
-                val normalized = content.trim().lines()
-                    .map { it.trim() }.filter { it.isNotBlank() }.take(64).joinToString("\n")
-
-                dbHelper.insertSnapmakerShareTag(
-                    db,
-                    uid = incomingUid,
-                    vendor = fields.vendor,
-                    manufacturer = fields.manufacturer,
-                    mainType = fields.mainType,
-                    diameter = fields.diameter,
-                    weight = fields.weight,
-                    rgb1 = fields.rgb1,
-                    mfDate = fields.mfDate,
-                    rawData = normalized
-                )
-                extractedCount++
-                existingUidSet.add(incomingUid)
-            }
-
-            when {
-                extractedCount == 0 && skippedCount == 0 && invalidCount == 0 ->
-                    uiString(R.string.tag_import_no_txt_data)
-                extractedCount == 0 ->
-                    uiString(R.string.tag_import_zero_format, invalidCount, skippedCount)
-                else ->
-                    uiString(R.string.snapmaker_import_success_format, extractedCount, invalidCount, skippedCount)
+    private fun importTagPackageFromZipFile(
+        zipFile: File,
+        snapmaker: Boolean,
+        localImport: Boolean = false,
+        onProgress: ((cur: Int, total: Int) -> Unit)? = null
+    ): String {
+        val helper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
+        val overwrite = !snapmaker && forceOverwriteImport
+        var imported = 0
+        var skipped = 0
+        var invalid = 0
+        var overwritten = 0
+        try {
+            val reader = TagPackageReader(zipFile, computeTagZipPassword().toCharArray())
+            reader.read { total, entries ->
+                val db = helper.writableDatabase
+                val reportEvery = maxOf(1, total / 200)
+                val filamentCache = HashMap<String, List<FilamentColorEntry>>()
+                logDebug("DL_IMPORT archive ready snapmaker=$snapmaker total=$total")
+                // Keep ZIP reads inside the transaction. A late CRC/MAC failure rolls
+                // back earlier rows, including any replaced by force-overwrite.
+                db.transaction {
+                    val known = helper.getShareTagUids(db, snapmaker)
+                    var processed = 0
+                    for ((name, content) in entries) {
+                        val uid = File(name).nameWithoutExtension.uppercase(Locale.US)
+                        val exists = uid in known
+                        if (exists && !overwrite) {
+                            skipped++
+                        } else {
+                            val blocks = content?.let(::parseHexTagFileStrict)
+                            when {
+                                blocks == null || uid.isBlank() -> invalid++
+                                localImport && !(if (snapmaker) isValidSnapmakerTag(blocks) else isImportableBambuTag(blocks)) -> invalid++
+                                else -> {
+                                    val normalized = content.lineSequence().map { it.trim() }
+                                        .filter { it.isNotEmpty() }.joinToString("\n")
+                                    val rowId = if (snapmaker) {
+                                        val fields = parseSnapmakerShareFields(blocks)
+                                        helper.insertSnapmakerShareTag(
+                                            db, uid, fields.vendor, fields.manufacturer, fields.mainType,
+                                            fields.diameter, fields.weight, fields.rgb1, fields.mfDate, normalized
+                                        )
+                                    } else {
+                                        if (exists) helper.deleteShareTagByFileUid(db, uid)
+                                        insertImportedBambuTag(helper, db, uid, blocks, normalized, filamentCache)
+                                    }
+                                    if (rowId >= 0) {
+                                        if (exists) overwritten++
+                                        known.add(uid)
+                                        imported++
+                                    } else if (exists) {
+                                        throw android.database.sqlite.SQLiteException("Could not replace existing tag")
+                                    } else {
+                                        skipped++
+                                    }
+                                }
+                            }
+                        }
+                        processed++
+                        if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
+                    }
+                    if (processed != total) throw java.util.zip.ZipException("Tag count mismatch")
+                }
             }
         } catch (e: Exception) {
-            logDebug("导入快造标签包失败: ${e.message}")
-            uiString(R.string.snapmaker_import_failed_format, e.message.orEmpty())
+            val message = when {
+                !localImport -> R.string.tag_import_failed_general_format
+                snapmaker -> R.string.snapmaker_import_failed_format
+                else -> R.string.tag_import_failed_format
+            }
+            return uiString(message, failureReason(e))
+        }
+
+        logDebug("DL_IMPORT committed snapmaker=$snapmaker imported=$imported skipped=$skipped invalid=$invalid")
+        if (imported > 0) {
+            runOnUiThread {
+                if (!isDestroyed) {
+                    if (snapmaker) refreshSnapmakerShareTagItemsAsync() else refreshShareTagItemsAsync()
+                }
+            }
+        }
+        return when {
+            imported == 0 && skipped == 0 && invalid == 0 ->
+                uiString(if (localImport) R.string.tag_import_no_txt_data else R.string.tag_import_no_data)
+            imported == 0 -> uiString(R.string.tag_import_zero_format, invalid, skipped)
+            snapmaker -> uiString(
+                if (localImport) R.string.snapmaker_import_success_format else R.string.snapmaker_import_dl_success_format,
+                imported, invalid, skipped
+            )
+            overwrite -> uiString(
+                if (localImport) R.string.tag_import_success_overwrite_format else R.string.bambu_import_success_overwrite_format,
+                imported, overwritten, invalid, skipped
+            )
+            else -> uiString(
+                if (localImport) R.string.tag_import_success_format else R.string.bambu_import_success_format,
+                imported, invalid, skipped
+            )
         }
     }
 
-    // ── zip entries 通用处理（供 URI 导入和文件直接导入共用）───────────────────
-
-    private fun processBambuZipEntries(
-        entries: List<Pair<String, ByteArray>>,
-        db: android.database.sqlite.SQLiteDatabase,
-        dbHelper: FilamentDbHelper,
-        onProgress: ((cur: Int, total: Int) -> Unit)? = null
-    ): String {
-        val helper = dbHelper
-        var extractedCount = 0; var skippedCount = 0
-        var invalidCount = 0;   var overwrittenCount = 0
-        val txtEntries = entries.filter { it.first.lowercase(Locale.US).endsWith(".txt") }
-        val total = txtEntries.size
-        var processed = 0
-        val reportEvery = maxOf(1, total / 200)
-        val tExist = System.currentTimeMillis()
-        val existingRows = helper.getAllShareTagRows(db)
-        val existingFileUidSet = existingRows.map { it.fileUid.uppercase(Locale.US) }.toMutableSet()
-        logDebug("DL_IMPORT [bambu] 查已有记录=${existingRows.size}条 耗时=${System.currentTimeMillis()-tExist}ms 待处理txt=$total")
-        val filamentCache = HashMap<String, List<FilamentColorEntry>>()
-        val tTx = System.currentTimeMillis()
-        db.beginTransaction()
-        try {
-            for ((entryName, bytes) in txtEntries) {
-                val incomingUid = File(entryName).nameWithoutExtension.uppercase(Locale.US)
-                val alreadyExists = incomingUid.isNotBlank() && existingFileUidSet.contains(incomingUid)
-                if (alreadyExists && !forceOverwriteImport) {
-                    skippedCount++; processed++
-                    if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
-                    continue
-                }
-                val content = String(bytes, Charsets.UTF_8)
-                val rawBlocks = parseHexTagFileStrict(content)
-                if (rawBlocks == null) {
-                    invalidCount++; processed++
-                    if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
-                    continue
-                }
-                val preview = NfcTagProcessor.parseForPreview(rawBlocks, filamentDbHelper, filamentCache) { }
-                val trayUid = preview.trayUidHex.trim()
-                if (alreadyExists && forceOverwriteImport && incomingUid.isNotBlank()) {
-                    helper.deleteShareTagByFileUid(db, incomingUid)
-                }
-                val normalized = content.trim().lines()
-                    .map { it.trim() }.filter { it.isNotBlank() }.take(64).joinToString("\n")
-                val productionDate = extractProductionDate(rawBlocks)
-                val rowId = helper.insertShareTag(
-                    db, fileUid = incomingUid, trayUid = trayUid.ifBlank { null },
-                    materialId = preview.materialId.ifBlank { null },
-                    materialType = preview.displayData.type.ifBlank { null },
-                    materialDetailedType = preview.displayData.detailedType.ifBlank { null },
-                    colorUid = preview.displayData.colorCode.ifBlank { null },
-                    filaColorCode = preview.displayData.filaColorCode.ifBlank { null },
-                    colorName = preview.displayData.colorName.ifBlank { null },
-                    colorNameEn = preview.displayData.colorNameEn.ifBlank { null },
-                    colorType = preview.displayData.colorType.ifBlank { null },
-                    colorValues = preview.displayData.colorValues.joinToString(",").ifBlank { null },
-                    rawData = normalized, productionDate = productionDate
-                )
-                if (rowId >= 0) {
-                    extractedCount++
-                    if (alreadyExists && forceOverwriteImport) overwrittenCount++
-                    if (incomingUid.isNotBlank()) existingFileUidSet.add(incomingUid)
-                } else {
-                    logDebug("insertShareTag conflict for fileUid=$incomingUid")
-                    skippedCount++
-                }
-                processed++
-                if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-        logDebug("DL_IMPORT [bambu] 事务提交完成 耗时=${System.currentTimeMillis()-tTx}ms extracted=$extractedCount skipped=$skippedCount invalid=$invalidCount filamentCacheSize=${filamentCache.size}")
-        return when {
-            extractedCount == 0 && skippedCount == 0 && invalidCount == 0 ->
-                uiString(R.string.tag_import_no_data)
-            extractedCount == 0 ->
-                uiString(R.string.tag_import_zero_format, invalidCount, skippedCount)
-            forceOverwriteImport ->
-                uiString(R.string.bambu_import_success_overwrite_format, extractedCount, overwrittenCount, invalidCount, skippedCount)
-            else ->
-                uiString(R.string.bambu_import_success_format, extractedCount, invalidCount, skippedCount)
-        }
-    }
-
-    private fun processSnapmakerZipEntries(
-        entries: List<Pair<String, ByteArray>>,
-        db: android.database.sqlite.SQLiteDatabase,
-        dbHelper: FilamentDbHelper,
-        onProgress: ((cur: Int, total: Int) -> Unit)? = null
-    ): String {
-        val helper = dbHelper
-        var extractedCount = 0; var skippedCount = 0; var invalidCount = 0
-        val txtEntries = entries.filter { it.first.lowercase(Locale.US).endsWith(".txt") }
-        val total = txtEntries.size
-        var processed = 0
-        val reportEvery = maxOf(1, total / 200)
-        val tExist = System.currentTimeMillis()
-        val existingUidSet = helper.getAllSnapmakerShareTagUids(db)
-            .map { it.uppercase(Locale.US) }.toMutableSet()
-        logDebug("DL_IMPORT [snapmaker] 查已有记录=${existingUidSet.size}条 耗时=${System.currentTimeMillis()-tExist}ms 待处理txt=$total")
-        val tTx = System.currentTimeMillis()
-        db.beginTransaction()
-        try {
-            for ((entryName, bytes) in txtEntries) {
-                val incomingUid = File(entryName).nameWithoutExtension.uppercase(Locale.US)
-                if (incomingUid.isNotBlank() && existingUidSet.contains(incomingUid)) {
-                    skippedCount++; processed++
-                    if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
-                    continue
-                }
-                val content = String(bytes, Charsets.UTF_8)
-                val rawBlocks = parseHexTagFileStrict(content)
-                if (rawBlocks == null) {
-                    invalidCount++; processed++
-                    if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
-                    continue
-                }
-                val fields = parseSnapmakerShareFields(rawBlocks)
-                val normalized = content.trim().lines()
-                    .map { it.trim() }.filter { it.isNotBlank() }.take(64).joinToString("\n")
-                helper.insertSnapmakerShareTag(
-                    db, uid = incomingUid, vendor = fields.vendor,
-                    manufacturer = fields.manufacturer, mainType = fields.mainType,
-                    diameter = fields.diameter, weight = fields.weight,
-                    rgb1 = fields.rgb1, mfDate = fields.mfDate, rawData = normalized
-                )
-                extractedCount++
-                existingUidSet.add(incomingUid)
-                processed++
-                if (processed % reportEvery == 0 || processed == total) onProgress?.invoke(processed, total)
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-        logDebug("DL_IMPORT [snapmaker] 事务提交完成 耗时=${System.currentTimeMillis()-tTx}ms extracted=$extractedCount skipped=$skippedCount invalid=$invalidCount")
-        return when {
-            extractedCount == 0 && skippedCount == 0 && invalidCount == 0 ->
-                uiString(R.string.tag_import_no_data)
-            extractedCount == 0 ->
-                uiString(R.string.tag_import_zero_format, invalidCount, skippedCount)
-            else ->
-                uiString(R.string.snapmaker_import_dl_success_format, extractedCount, invalidCount, skippedCount)
-        }
+    private fun insertImportedBambuTag(
+        helper: FilamentDbHelper,
+        db: SQLiteDatabase,
+        uid: String,
+        blocks: List<ByteArray?>,
+        normalized: String,
+        filamentCache: HashMap<String, List<FilamentColorEntry>>
+    ): Long {
+        val preview = NfcTagProcessor.parseForPreview(this, blocks, helper, filamentCache) {}
+        val display = preview.displayData
+        return helper.insertShareTag(
+            db, fileUid = uid, trayUid = preview.trayUidHex.trim().ifBlank { null },
+            materialId = preview.materialId.ifBlank { null },
+            materialType = display.type.ifBlank { null },
+            materialDetailedType = display.detailedType.ifBlank { null },
+            colorUid = display.colorCode.ifBlank { null },
+            filaColorCode = display.filaColorCode.ifBlank { null },
+            colorName = display.colorName.ifBlank { null },
+            colorNameEn = display.colorNameEn.ifBlank { null },
+            colorType = display.colorType.ifBlank { null },
+            colorValues = display.colorValues.joinToString(",").ifBlank { null },
+            rawData = normalized, productionDate = extractProductionDate(blocks)
+        )
     }
 
     private data class SnapmakerShareFields(
@@ -2687,34 +2497,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshSnapmakerShareTagItemsAsync() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val dbHelper = filamentDbHelper ?: return@launch
-            withContext(Dispatchers.Main) { snapmakerShareLoading = true }
-            val rows = dbHelper.getAllSnapmakerShareTagRows(dbHelper.readableDatabase)
-            val items = rows.mapNotNull { row ->
-                val rawData = row.rawData ?: return@mapNotNull null
-                val rawBlocks = parseHexTagFileStrict(rawData) ?: return@mapNotNull null
-                val block4 = rawBlocks.getOrNull(4)
-                val subType = if (block4 != null && block4.size >= 6)
-                    ((block4[5].toInt() and 0xFF) shl 8) or (block4[4].toInt() and 0xFF)
-                else 0
-                SnapmakerShareTagItem(
-                    uid = row.uid,
-                    vendor = row.vendor.orEmpty(),
-                    manufacturer = row.manufacturer.orEmpty(),
-                    mainType = row.mainType,
-                    subType = subType,
-                    diameter = row.diameter,
-                    weight = row.weight,
-                    rgb1 = row.rgb1,
-                    mfDate = row.mfDate.orEmpty(),
-                    rawBlocks = rawBlocks,
-                    dbId = row.id,
-                    copyCount = row.copyCount
-                )
-            }
-            withContext(Dispatchers.Main) {
-                snapmakerShareTagItems = items
+        val helper = filamentDbHelper ?: return
+        val previous = snapmakerLoadJob
+        previous?.cancel()
+        snapmakerLoadJob = lifecycleScope.launch {
+            previous?.join()
+            snapmakerShareLoading = true
+            try {
+                snapmakerShareTagItems = withContext(Dispatchers.IO) {
+                    helper.getSnapmakerShareTagItems(helper.readableDatabase)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snapmakerWriteStatusMessage = uiString(R.string.share_refresh_failed_format, failureReason(e))
+            } finally {
                 snapmakerShareLoading = false
             }
         }
@@ -2738,8 +2535,8 @@ class MainActivity : ComponentActivity() {
         onStatusUpdate: ((String) -> Unit)? = null
     ): String {
         val mifare = MifareClassic.get(tag) ?: return uiString(R.string.snapmaker_write_failed_no_mifare)
-        val sourceBlocks = item.rawBlocks
-        if (sourceBlocks.isEmpty()) return uiString(R.string.snapmaker_write_failed_empty)
+        val sourceBlocks = resolveShareTagBlocks(item.dbId, item.uid, snapmaker = true)
+            ?: return uiString(R.string.snapmaker_write_failed_empty)
 
         val uid = tag.id ?: return uiString(R.string.snapmaker_write_failed_no_uid)
         val ffKey = ByteArray(6) { 0xFF.toByte() }
@@ -2840,7 +2637,7 @@ class MainActivity : ComponentActivity() {
             }
             uiString(R.string.snapmaker_write_success)
         } catch (e: Exception) {
-            uiString(R.string.snapmaker_write_failed_format, e.message.orEmpty())
+            uiString(R.string.snapmaker_write_failed_format, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
         }
@@ -2924,7 +2721,7 @@ class MainActivity : ComponentActivity() {
         val message = try {
             buildNdefMessage(request, music)
         } catch (e: Exception) {
-            writeToolStatusMessage = uiString(R.string.ndef_write_failed_generate_format, e.message.orEmpty())
+            writeToolStatusMessage = uiString(R.string.ndef_write_failed_generate_format, failureReason(e))
             return
         }
         synchronized(ndefWriteLock) { pendingNdefWriteRequest = PendingNdefWrite(request.type, message) }
@@ -3113,7 +2910,7 @@ class MainActivity : ComponentActivity() {
             if (writeOk) uiString(R.string.misc_cuid_not_available)
             else uiString(R.string.misc_cuid_available)
         } catch (e: Exception) {
-            uiString(R.string.misc_cuid_test_failed, e.message.orEmpty())
+            uiString(R.string.misc_cuid_test_failed, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
         }
@@ -3163,33 +2960,34 @@ class MainActivity : ComponentActivity() {
             uiString(R.string.self_tags_cleared_format, deleted)
         } catch (e: Exception) {
             logDebug("清空自有标签失败: ${e.message}")
-            uiString(R.string.self_tags_clear_failed_format, e.message.orEmpty())
+            uiString(R.string.self_tags_clear_failed_format, failureReason(e))
         }
     }
 
     private fun clearShareTagFiles(): String {
-        // 同时清空拓竹和快造 DB 表及本地文件
-        var dbDeleted = 0
-        var snapmakerDbDeleted = 0
-        filamentDbHelper?.writableDatabase?.let { db ->
-            dbDeleted = filamentDbHelper!!.clearShareTagsTable(db)
-            snapmakerDbDeleted = filamentDbHelper!!.clearSnapmakerShareTagsTable(db)
-            // Reset migration flag so bundled tags are re-seeded on next refresh
-            filamentDbHelper!!.deleteMetaValue(db, "share_disk_migration_v1")
-        }
-        shareTagItems = emptyList()
-        snapmakerShareTagItems = emptyList()
-        val externalDir = getExternalFilesDir(null) ?: filesDir
-        val shareDir = File(externalDir, "rfid_files/share")
-        if (!shareDir.exists()) return uiString(R.string.share_db_cleared_format, dbDeleted + snapmakerDbDeleted)
+        val helper = filamentDbHelper ?: return uiString(R.string.db_unavailable)
         return try {
-            shareDir.walkTopDown()
-                .filter { it.isFile }
-                .forEach { file -> file.delete() }
-            uiString(R.string.share_db_cleared_format, dbDeleted + snapmakerDbDeleted)
+            val deleted = helper.writableDatabase.transaction {
+                val count = helper.clearShareTagsTable(this) + helper.clearSnapmakerShareTagsTable(this)
+                helper.deleteMetaValue(this, "share_disk_migration_v1")
+                count
+            }
+            runOnUiThread {
+                shareLoadJob?.cancel()
+                snapmakerLoadJob?.cancel()
+                shareTagItems = emptyList()
+                snapmakerShareTagItems = emptyList()
+            }
+            val shareDir = File(getExternalFilesDir(null) ?: filesDir, "rfid_files/share")
+            if (shareDir.exists()) {
+                shareDir.walkTopDown().filter { it.isFile }.forEach { file ->
+                    if (!file.delete() && file.exists()) throw IOException("Cannot delete shared file")
+                }
+            }
+            uiString(R.string.share_db_cleared_format, deleted)
         } catch (e: Exception) {
             logDebug("清空标签数据库失败: ${e.message}")
-            uiString(R.string.share_db_clear_failed_format, e.message.orEmpty())
+            uiString(R.string.share_db_clear_failed_format, failureReason(e))
         }
     }
 
@@ -3291,10 +3089,11 @@ class MainActivity : ComponentActivity() {
         }
 
         val markerFile = File(shareDir, SHARE_EXTRACT_MARKER_FILE)
+        if (markerFile.exists()) return
         val hasTxtFiles = shareDir.walkTopDown().any { file ->
             file.isFile && file.extension.equals("txt", ignoreCase = true)
         }
-        if (markerFile.exists() || hasTxtFiles) {
+        if (hasTxtFiles) {
             return
         }
 
@@ -3325,7 +3124,7 @@ class MainActivity : ComponentActivity() {
         val targetPath = targetDir.canonicalPath
         val outPath = outFile.canonicalPath
         if (!outPath.startsWith("$targetPath${File.separator}") && outPath != targetPath) {
-            throw IOException("非法压缩路径: ${entry.name}")
+            throw java.util.zip.ZipException("Invalid archive path: ${entry.name}")
         }
         if (entry.isDirectory) {
             outFile.mkdirs()
@@ -3339,38 +3138,7 @@ class MainActivity : ComponentActivity() {
 
     private fun loadShareTagItems(): List<ShareTagItem> {
         val dbHelper = filamentDbHelper ?: return emptyList()
-        val db = dbHelper.writableDatabase
-        val rows = dbHelper.getAllShareTagRows(db)
-        val result = ArrayList<ShareTagItem>(rows.size)
-        for (row in rows) {
-            val rawData = row.rawData ?: continue
-            val colorValuesList = row.colorValues?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
-            // 若 DB 中尚无生产日期，尝试从 raw_data 提取并回填
-            val productionDate = row.productionDate.orEmpty()
-            result.add(
-                ShareTagItem(
-                    relativePath = row.fileUid.lowercase(Locale.US),
-                    fileName = "${row.fileUid}.txt",
-                    sourceUid = row.fileUid,
-                    trayUid = row.trayUid.orEmpty(),
-                    materialId = row.materialId.orEmpty(),
-                    materialType = row.materialType.orEmpty(),
-                    materialDetailedType = row.materialDetailedType.orEmpty(),
-                    colorUid = row.colorUid.orEmpty(),
-                    filaColorCode = row.filaColorCode.orEmpty(),
-                    colorName = row.colorName.orEmpty(),
-                    colorNameEn = row.colorNameEn.orEmpty(),
-                    colorType = row.colorType.orEmpty(),
-                    colorValues = colorValuesList,
-                    rawData = rawData,
-                    dbId = row.id,
-                    copyCount = row.copyCount,
-                    verified = row.verified,
-                    productionDate = productionDate
-                )
-            )
-        }
-        return result
+        return dbHelper.getShareTagItems(dbHelper.readableDatabase)
     }
 
     /**
@@ -3389,9 +3157,7 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val existingDbUids = dbHelper.getAllShareTagRows(db)
-            .map { it.fileUid.uppercase(Locale.US) }
-            .toSet()
+        val existingDbUids = dbHelper.getShareTagUids(db)
 
         shareDir.walkTopDown()
             .filter { it.isFile && it.extension.equals("txt", ignoreCase = true) }
@@ -3406,7 +3172,7 @@ class MainActivity : ComponentActivity() {
                         // Update raw_data for existing DB rows that lack it
                         dbHelper.updateShareTagRawData(db, fileUid, normalized)
                     } else {
-                        val preview = NfcTagProcessor.parseForPreview(rawBlocks, filamentDbHelper) {}
+                        val preview = NfcTagProcessor.parseForPreview(this@MainActivity, rawBlocks, filamentDbHelper) {}
                         val trayUid = preview.trayUidHex.trim()
                         dbHelper.insertShareTag(
                             db,
@@ -3450,61 +3216,50 @@ class MainActivity : ComponentActivity() {
             uiString(R.string.share_tag_delete_success_format, item.sourceUid)
         } catch (e: Exception) {
             logDebug("删除共享标签失败: ${e.message}")
-            uiString(R.string.share_tag_delete_failed_format, e.message.orEmpty())
+            uiString(R.string.share_tag_delete_failed_format, failureReason(e))
         }
     }
 
-    private fun preloadShareTagItemsInBackground(): Boolean {
-        return loadShareTagItemsInBackground(showStatus = false)
-    }
+    private fun preloadShareTagItemsInBackground() = loadShareTagItemsInBackground(showStatus = false)
 
-    private fun refreshShareTagItemsAsync(): Boolean {
-        return loadShareTagItemsInBackground(showStatus = true)
-    }
+    private fun refreshShareTagItemsAsync() = loadShareTagItemsInBackground(showStatus = true)
 
-    private fun loadShareTagItemsInBackground(showStatus: Boolean): Boolean {
+    // Requests arrive on Main. If a download commits while preload is reading an older
+    // snapshot, read again before publishing instead of silently losing the refresh.
+    private fun loadShareTagItemsInBackground(showStatus: Boolean) {
         if (showStatus) {
-            shareLoadStatusRequested.set(true)
             shareLoading = true
             shareRefreshStatusClearJob?.cancel()
             shareRefreshStatusMessage = uiString(R.string.share_refreshing)
         }
-        if (!shareLoadingInProgress.compareAndSet(false, true)) {
-            return false
+        if (shareLoadJob?.isActive == true) {
+            shareReloadRequested = true
+            return
         }
-        lifecycleScope.launch(Dispatchers.IO) {
+        shareLoadJob = lifecycleScope.launch {
             try {
-                ensureBundledShareDataExtracted()
-                migrateDiskFilesToDb()
-                val loadedItems = loadShareTagItems()
-                withContext(Dispatchers.Main) {
-                    shareTagItems = loadedItems
-                    val statusRequested = shareLoadStatusRequested.getAndSet(false)
-                    val shouldShowStatus = showStatus || statusRequested
-                    if (shouldShowStatus) {
-                        shareRefreshStatusMessage = uiString(R.string.share_refreshed_format, loadedItems.size)
-                        scheduleClearShareRefreshStatusMessage()
+                do {
+                    shareReloadRequested = false
+                    val loaded = withContext(Dispatchers.IO) {
+                        ensureBundledShareDataExtracted()
+                        migrateDiskFilesToDb()
+                        loadShareTagItems()
                     }
-                    shareLoading = false
+                    if (!shareReloadRequested) shareTagItems = loaded
+                } while (shareReloadRequested)
+                if (shareLoading) {
+                    shareRefreshStatusMessage = uiString(R.string.share_refreshed_format, shareTagItems.size)
+                    scheduleClearShareRefreshStatusMessage()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    val statusRequested = shareLoadStatusRequested.getAndSet(false)
-                    val shouldShowStatus = showStatus || statusRequested
-                    if (shouldShowStatus) {
-                        shareRefreshStatusMessage = uiString(R.string.share_refresh_failed_format, e.message.orEmpty())
-                        scheduleClearShareRefreshStatusMessage()
-                    }
-                    shareLoading = false
-                }
+                shareRefreshStatusMessage = uiString(R.string.share_refresh_failed_format, failureReason(e))
+                scheduleClearShareRefreshStatusMessage()
             } finally {
-                shareLoadingInProgress.set(false)
-                runOnUiThread {
-                    shareLoading = false
-                }
+                shareLoading = false
             }
         }
-        return true
     }
 
     private fun syncAnomalyUidsAsync() {
@@ -3549,7 +3304,9 @@ class MainActivity : ComponentActivity() {
         if (!packageManager.canRequestPackageInstalls()) {
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
                 .setData(android.net.Uri.parse("package:$packageName"))
-            startActivity(intent)
+            runCatching { startActivity(intent) }.onFailure {
+                Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_LONG).show()
+            }
             return
         }
         startApkDownload(info.downloadUrl)
@@ -3601,7 +3358,7 @@ class MainActivity : ComponentActivity() {
                     continue
                 }
                 if (code !in 200..299) return false
-                val total = conn.contentLength.toLong()
+                val total = conn.contentLengthLong
                 var downloaded = 0L
                 var lastPct = -1
                 conn.inputStream.use { input ->
@@ -3622,7 +3379,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                return true
+                return downloaded > 0 && (total < 0 || total == downloaded)
             } finally {
                 conn.disconnect()
             }
@@ -3641,6 +3398,7 @@ class MainActivity : ComponentActivity() {
             startActivity(intent)
         } catch (e: Exception) {
             logDebug("Install intent failed: ${e.message}")
+            Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -3740,19 +3498,7 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun parseHexTagFileStrict(content: String): List<ByteArray?>? {
-        val lines = content.trim().lines()
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-        if (lines.size != 64) return null
-        val blocks = MutableList<ByteArray?>(64) { null }
-        for ((i, line) in lines.withIndex()) {
-            val hex = line.replace(" ", "").uppercase(Locale.US)
-            if (hex.length != 32 || !hex.all { c -> c in '0'..'9' || c in 'A'..'F' }) return null
-            blocks[i] = hexToBytes(hex)
-        }
-        return blocks
-    }
+    private fun parseHexTagFileStrict(content: String): List<ByteArray?>? = TagDump.parse(content)
 
     private fun parseHexDumpFile(file: File): List<ByteArray?>? {
         val lines = file.readLines(Charsets.UTF_8)
@@ -3771,15 +3517,33 @@ class MainActivity : ComponentActivity() {
         return blocks
     }
 
-    private fun resolveShareTagBlocks(item: ShareTagItem): List<ByteArray?>? {
-        if (item.rawBlocks.isNotEmpty()) return item.rawBlocks
-        return parseHexTagFileStrict(item.rawData)
+    private fun resolveShareTagBlocks(item: ShareTagItem): List<ByteArray?>? =
+        resolveShareTagBlocks(item.dbId, item.sourceUid, snapmaker = false)
+
+    private fun resolveShareTagBlocks(dbId: Long, uid: String, snapmaker: Boolean): List<ByteArray?>? {
+        val helper = filamentDbHelper ?: return null
+        return try {
+            val raw = helper.getShareTagRawData(helper.readableDatabase, dbId, uid, snapmaker) ?: return null
+            parseHexTagFileStrict(raw)
+        } catch (e: Exception) {
+            logDebug("Failed to load tag data for row $dbId: ${e.message}")
+            null
+        }
     }
 
-    private fun writeTagFromDump(tag: Tag, item: ShareTagItem, onStatusUpdate: ((String) -> Unit)? = null): String {
+    // Localized display text must never determine whether a write or verification succeeded.
+    private data class NfcTaskResult(val success: Boolean, val message: String)
+
+    private fun BambuNfcResult.asTaskResult(unexpectedRead: () -> String): NfcTaskResult = when (this) {
+        is BambuNfcResult.Message -> NfcTaskResult(success, message)
+        is BambuNfcResult.Failure -> NfcTaskResult(false, message)
+        is BambuNfcResult.RawRead -> NfcTaskResult(false, unexpectedRead())
+    }
+
+    private fun writeTagFromDump(tag: Tag, item: ShareTagItem, onStatusUpdate: ((String) -> Unit)? = null): NfcTaskResult {
         val sourceBlocks = resolveShareTagBlocks(item)
-            ?: return uiString(R.string.write_failed_format, uiString(R.string.tag_import_invalid_zip))
-        return when (val result = BambuMifareOperator.run(
+            ?: return NfcTaskResult(false, uiString(R.string.write_failed_empty_data))
+        return BambuMifareOperator.run(
             tag = tag,
             config = nfcCompatibilityConfig,
             operation = BambuNfcOperation.WriteDumpWithFf(sourceBlocks),
@@ -3787,10 +3551,8 @@ class MainActivity : ComponentActivity() {
             logger = ::logDebug,
             appendLog = { level, message -> LogCollector.append(applicationContext, level, message) },
             onStatus = { status -> onStatusUpdate?.invoke(status) }
-        )) {
-            is BambuNfcResult.Message -> result.message
-            is BambuNfcResult.Failure -> result.message
-            is BambuNfcResult.RawRead -> uiString(R.string.write_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result))
+        ).asTaskResult {
+            uiString(R.string.write_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result))
         }
     }
 
@@ -3805,10 +3567,10 @@ class MainActivity : ComponentActivity() {
         tag: Tag,
         item: ShareTagItem,
         onStatusUpdate: ((String) -> Unit)? = null
-    ): String {
+    ): NfcTaskResult {
         val sourceBlocks = resolveShareTagBlocks(item)
-            ?: return uiString(R.string.cmodify_failed_format, uiString(R.string.tag_import_invalid_zip), uiString(R.string.cmodify_retry_hint))
-        return when (val result = BambuMifareOperator.run(
+            ?: return NfcTaskResult(false, uiString(R.string.cmodify_failed_empty_data))
+        return BambuMifareOperator.run(
             tag = tag,
             config = nfcCompatibilityConfig,
             operation = BambuNfcOperation.FormatThenWriteDump(sourceBlocks),
@@ -3816,26 +3578,25 @@ class MainActivity : ComponentActivity() {
             logger = ::logDebug,
             appendLog = { level, message -> LogCollector.append(applicationContext, level, message) },
             onStatus = { status -> onStatusUpdate?.invoke(status) }
-        )) {
-            is BambuNfcResult.Message -> result.message
-            is BambuNfcResult.Failure -> result.message
-            is BambuNfcResult.RawRead -> uiString(R.string.cmodify_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result), uiString(R.string.cmodify_retry_hint))
+        ).asTaskResult {
+            uiString(R.string.cmodify_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result), uiString(R.string.cmodify_retry_hint))
         }
     }
 
     private fun clearFuidAndResetTag(
         tag: Tag,
         onStatusUpdate: ((String) -> Unit)? = null
-    ): String {
-        val brand = detectFormatTagBrand(tag) ?: return uiString(R.string.format_failed_sector0_all_failed)
+    ): NfcTaskResult {
+        val brand = detectFormatTagBrand(tag) ?: return NfcTaskResult(false, uiString(R.string.format_failed_sector0_all_failed))
         val detectedMessage = uiString(R.string.format_detected_brand_format, formatTagBrandLabel(brand))
         logDebug(detectedMessage)
         LogCollector.append(applicationContext, "I", detectedMessage)
         onStatusUpdate?.invoke(detectedMessage)
         if (brand != FormatTagBrand.BAMBU) {
-            return formatNonBambuTagToDefaultFf(tag, brand, onStatusUpdate)
+            val message = formatNonBambuTagToDefaultFf(tag, brand, onStatusUpdate)
+            return NfcTaskResult(message == uiString(R.string.format_success), message)
         }
-        return when (val result = BambuMifareOperator.run(
+        return BambuMifareOperator.run(
             tag = tag,
             config = nfcCompatibilityConfig,
             operation = BambuNfcOperation.FormatToDefaultFf,
@@ -3843,10 +3604,8 @@ class MainActivity : ComponentActivity() {
             logger = ::logDebug,
             appendLog = { level, message -> LogCollector.append(applicationContext, level, message) },
             onStatus = { status -> onStatusUpdate?.invoke(status) }
-        )) {
-            is BambuNfcResult.Message -> result.message
-            is BambuNfcResult.Failure -> result.message
-            is BambuNfcResult.RawRead -> uiString(R.string.format_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result))
+        ).asTaskResult {
+            uiString(R.string.format_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result))
         }
     }
 
@@ -4055,7 +3814,7 @@ class MainActivity : ComponentActivity() {
             }
             uiString(R.string.format_success)
         } catch (e: Exception) {
-            uiString(R.string.format_failed_format, e.message.orEmpty())
+            uiString(R.string.format_failed_format, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
         }
@@ -4334,20 +4093,18 @@ class MainActivity : ComponentActivity() {
         return NdefMessage(arrayOf(record))
     }
 
-    private fun verifyTagAgainstDump(tag: Tag, item: ShareTagItem): String {
+    private fun verifyTagAgainstDump(tag: Tag, item: ShareTagItem): NfcTaskResult {
         val sourceBlocks = resolveShareTagBlocks(item)
-            ?: return uiString(R.string.verify_failed_format, uiString(R.string.tag_import_invalid_zip))
-        return when (val result = BambuMifareOperator.run(
+            ?: return NfcTaskResult(false, uiString(R.string.verify_failed_insufficient_blocks))
+        return BambuMifareOperator.run(
             tag = tag,
             config = nfcCompatibilityConfig,
             operation = BambuNfcOperation.VerifyDump(sourceBlocks),
             context = this,
             logger = ::logDebug,
             appendLog = { level, message -> LogCollector.append(applicationContext, level, message) }
-        )) {
-            is BambuNfcResult.Message -> result.message
-            is BambuNfcResult.Failure -> result.message
-            is BambuNfcResult.RawRead -> uiString(R.string.verify_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result))
+        ).asTaskResult {
+            uiString(R.string.verify_failed_format, uiString(R.string.bambu_nfc_unexpected_read_result))
         }
     }
 
@@ -4666,7 +4423,7 @@ class MainActivity : ComponentActivity() {
             writeBlockWithRetry(mifare, 7, trailer)
             uiString(R.string.creality_write_success)
         } catch (e: Exception) {
-            uiString(R.string.creality_write_failed_format, e.message.orEmpty())
+            uiString(R.string.creality_write_failed_format, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
         }
@@ -4848,8 +4605,8 @@ class MainActivity : ComponentActivity() {
         return SnapmakerTagData(
             vendor       = vendor.ifBlank { "-" },
             manufacturer = manufacturer.ifBlank { "-" },
-            mainType     = SNAPMAKER_MAIN_TYPE_MAP[mainTypeCode] ?: "Unknown($mainTypeCode)",
-            subType      = SNAPMAKER_SUB_TYPE_MAP[subTypeCode]  ?: "Unknown($subTypeCode)",
+            mainType     = snapmakerMainTypeName(mainTypeCode),
+            subType      = snapmakerSubTypeName(subTypeCode),
             colorCount   = colorNums,
             rgb1 = rgb1, rgb2 = rgb2, rgb3 = rgb3, rgb4 = rgb4, rgb5 = rgb5,
             diameter     = diameter,
@@ -4924,10 +4681,10 @@ class MainActivity : ComponentActivity() {
         tag: Tag,
         includeWrite: Boolean,
         onStatusUpdate: (String) -> Unit
-    ): String {
-        val uid = tag.id ?: return uiString(R.string.nfc_compat_fail_no_uid)
+    ): NfcTaskResult {
+        val uid = tag.id ?: return NfcTaskResult(false, uiString(R.string.nfc_compat_fail_no_uid))
         if (MifareClassic.get(tag) == null) {
-            return uiString(R.string.nfc_compat_fail_no_mifare)
+            return NfcTaskResult(false, uiString(R.string.nfc_compat_fail_no_mifare))
         }
 
         val results = NfcCompatibilityMode.values().map { mode ->
@@ -4962,16 +4719,17 @@ class MainActivity : ComponentActivity() {
             } else {
                 ""
             }
-            "${nfcCompatibilityModeLabel(result.mode)}:$readText$writeText ${result.durationMs}ms"
+            uiString(R.string.nfc_compat_result_summary, nfcCompatibilityModeLabel(result.mode), readText, writeText, result.durationMs)
         }
 
-        return if (successful != null) {
+        val message = if (successful != null) {
             uiString(R.string.nfc_compat_success_format, nfcCompatibilityModeLabel(successful.mode), summary)
         } else if (includeWrite && results.any { it.readOk }) {
             uiString(R.string.nfc_compat_write_no_reliable_mode_format, summary)
         } else {
             uiString(R.string.nfc_compat_no_available_mode_format, summary)
         }
+        return NfcTaskResult(successful != null, message)
     }
 
     private fun testNfcCompatibilityMode(
@@ -5302,33 +5060,27 @@ class MainActivity : ComponentActivity() {
         tts?.shutdown()
         tts = null
         ttsReady = false
-        ttsLanguageReady = false
+        ttsLocale = null
         tts = TextToSpeech(applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
-                val locales = listOf(
-                    Locale.SIMPLIFIED_CHINESE,
-                    Locale.CHINESE,
-                    Locale.Builder().setLanguage("zh").setRegion("CN").build(),
-                    Locale.getDefault()
-                )
+                val language = resources.configuration.locales[0]
+                val locales = listOf(language, Locale.forLanguageTag(language.language), Locale.ENGLISH).distinct()
                 for (locale in locales) {
-                    val result = tts?.setLanguage(locale)
-                    if (result != TextToSpeech.LANG_MISSING_DATA &&
-                        result != TextToSpeech.LANG_NOT_SUPPORTED
-                    ) {
-                        ttsLanguageReady = true
+                    val result = tts?.setLanguage(locale) ?: break
+                    if (result >= TextToSpeech.LANG_AVAILABLE) {
+                        ttsLocale = locale
                         logDebug("语音语言可用: $locale")
                         break
                     }
                 }
-                if (!ttsLanguageReady) {
+                if (ttsLocale == null) {
                     logDebug("没有可用的语音语言")
                 }
-                logDebug("语音引擎初始化完成: $ttsReady，语言就绪: $ttsLanguageReady")
+                logDebug("语音引擎初始化完成: $ttsReady，语言就绪: ${ttsLocale != null}")
             } else {
                 ttsReady = false
-                ttsLanguageReady = false
+                ttsLocale = null
                 logDebug("语音引擎初始化失败")
             }
         }
@@ -5341,8 +5093,14 @@ class MainActivity : ComponentActivity() {
         if (!ttsReady) {
             return
         }
+        val language = ttsLocale ?: return
+        val englishFallback = language.language == "en" && resources.configuration.locales[0].language != "en"
+        val speech = if (englishFallback) {
+            createConfigurationContext(android.content.res.Configuration().apply { setLocale(Locale.ENGLISH) })
+        } else this
+        val separator = speech.getString(R.string.tts_separator)
         val type = state.displayType.trim()
-        val colorName = state.displayColorName.trim()
+        val colorName = (if (englishFallback) state.englishColorName else state.displayColorName).trim()
         if (type.isBlank() && colorName.isBlank()) {
             return
         }
@@ -5360,31 +5118,31 @@ class MainActivity : ComponentActivity() {
         lastSpokenKey = key
         val parts = ArrayList<String>()
         if (type.isNotBlank()) {
-            val speechType = buildSpeechMaterialName(type)
-            parts.add(getString(R.string.tts_material_type_format, speechType))
+            val speechType = buildSpeechMaterialName(type, separator)
+            parts.add(speech.getString(R.string.tts_material_type_format, speechType))
         }
         if (colorName.isNotBlank()) {
-            parts.add(getString(R.string.tts_color_format, colorName))
+            parts.add(speech.getString(R.string.tts_color_format, colorName))
         }
-        val message = parts.joinToString(separator = getString(R.string.tts_separator))
+        val message = parts.joinToString(separator)
         if (message.isNotBlank()) {
             logDebug("语音播报内容: $message")
             tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "scan_result")
         }
     }
 
-    private fun buildSpeechMaterialName(raw: String): String {
+    private fun buildSpeechMaterialName(raw: String, separator: String): String {
         val words = raw.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.isEmpty()) {
             return ""
         }
-        return words.joinToString("、") { word ->
+        return words.joinToString(separator) { word ->
             if (isAllUppercaseWord(word)) {
                 val letters = word.filter { it.isLetterOrDigit() }
                 if (letters.isBlank()) {
                     word
                 } else {
-                    letters.map { it.lowercaseChar().toString() }.joinToString("、")
+                    letters.map { it.lowercaseChar().toString() }.joinToString(separator)
                 }
             } else {
                 word
@@ -5480,6 +5238,7 @@ class MainActivity : ComponentActivity() {
 
         // 执行解析 + 入库，返回结构化展示数据。
         val processed = NfcTagProcessor.parseAndPersist(
+            context = this,
             rawData = rawData,
             dbHelper = filamentDbHelper,
             defaultRemainingPercent = DEFAULT_REMAINING_PERCENT.toFloat(),
@@ -5513,7 +5272,11 @@ class MainActivity : ComponentActivity() {
             parsedFields = processed.parsedFields,
             displayType = processed.displayData.type,
             displayDetailedType = processed.displayData.detailedType,
-            displayColorName = processed.displayData.colorName,
+            displayColorName = CatalogNames.color(
+                processed.materialId, processed.displayData.colorCode,
+                processed.displayData.colorName, processed.displayData.colorNameEn
+            ),
+            englishColorName = processed.displayData.colorNameEn,
             displayColorCode = processed.displayData.colorCode,
             displayFilaColorCode = processed.displayData.filaColorCode,
             displayColorType = processed.displayData.colorType,
@@ -5525,7 +5288,7 @@ class MainActivity : ComponentActivity() {
             totalWeightGrams = processed.totalWeightGrams,
             originalMaterial = extraFields.first,
             notes = extraFields.second,
-            error = rawData.errors.joinToString(separator = "; ")
+            error = rawData.errors.joinToString(separator = uiString(R.string.nfc_compat_summary_separator))
         )
     }
 }

@@ -80,6 +80,11 @@ class BambuCloudRepositoryTest {
         assertEquals("https://example.com/avatar.png", store.savedSession?.account?.avatarUrl)
         assertEquals(1000L, store.savedSession?.savedAtMillis)
         assertEquals(61000L, store.savedSession?.expiresAtMillis)
+
+        // Repeat the same refresh, with logout occurring before the response arrives.
+        service.beforeProfileResponse = repository::logout
+        assertTrue(repository.refreshAccount() is BambuCloudRepositoryResult.Failure)
+        assertEquals(null, repository.loadSession())
     }
 
     @Test
@@ -195,6 +200,7 @@ class BambuCloudRepositoryTest {
         private val filamentResult: BambuCloudApiResult<List<BambuCloudFilament>> = BambuCloudApiResult.Success(emptyList()),
         private val filamentMutationResult: BambuCloudApiResult<Unit> = BambuCloudApiResult.Success(Unit)
     ) : BambuCloudService {
+        var beforeProfileResponse: (() -> Unit)? = null
         var profileAccessToken: String = ""
         var printerAccessToken: String = ""
         var filamentAccessToken: String = ""
@@ -223,6 +229,7 @@ class BambuCloudRepositoryTest {
 
         override suspend fun fetchAccount(accessToken: String): BambuCloudApiResult<BambuCloudAccount> {
             profileAccessToken = accessToken
+            beforeProfileResponse?.invoke()
             return accountResult
         }
 
