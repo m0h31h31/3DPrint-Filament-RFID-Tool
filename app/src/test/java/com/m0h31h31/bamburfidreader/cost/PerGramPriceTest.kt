@@ -21,6 +21,17 @@ class PerGramPriceTest {
     }
 
     @Test
+    fun localizedDigitsWorkForWeightTimeAndPrices() {
+        val arabic = java.util.Locale.forLanguageTag("ar-EG-u-nu-arab")
+        assertEquals(1234L, Money.parse("١٢٫٣٤", arabic))
+        assertEquals(67L, PerGramPrice.parse("٠٫٠٦٧", arabic))
+        assertEquals(2.5, "٢٫٥".toCostDecimalOrNull(arabic)!!, 0.0)
+        assertEquals(null, Money.parse("١٬٠٠٠", arabic))
+        assertEquals(null, Money.parse("١٢٫٣.٤", arabic))
+        assertEquals(1234L, Money.parse("१२.३४", java.util.Locale.forLanguageTag("hi-IN")))
+    }
+
+    @Test
     fun localizedMoneyAndPerGramInputsRoundTripWithoutChangingUnits() {
         for (tag in listOf("de-DE", "fr-FR", "es-ES")) {
             val locale = java.util.Locale.forLanguageTag(tag)

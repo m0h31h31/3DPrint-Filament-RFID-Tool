@@ -9,11 +9,23 @@ import java.util.Locale
 internal fun numberLocale(): Locale =
     Locale.getDefault().takeIf { AppLanguage.forLocale(it) != null } ?: Locale.ENGLISH
 
-// Android keyboards may emit either the app's separator or a period. Grouping is not accepted.
-internal fun String.toCostDecimalOrNull(locale: Locale = numberLocale()): Double? {
+// A localized keyboard may use Arabic-Indic digits and the locale's decimal separator.
+// Keep accepting an ASCII period, but do not strip grouping separators.
+private fun String.normalizedCostInput(locale: Locale): String {
     val decimal = DecimalFormatSymbols.getInstance(locale).decimalSeparator
-    return trim().replace(decimal, '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+    return buildString {
+        for (char in this@normalizedCostInput.trim()) {
+            append(when {
+                char == decimal -> '.'
+                char.isDigit() -> '0' + char.digitToInt()
+                else -> char
+            })
+        }
+    }
 }
+
+internal fun String.toCostDecimalOrNull(locale: Locale = numberLocale()): Double? =
+    normalizedCostInput(locale).toDoubleOrNull()?.takeIf { it.isFinite() }
 
 internal fun String.withCostDecimal(locale: Locale = numberLocale()): String =
     replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
@@ -21,7 +33,7 @@ internal fun String.withCostDecimal(locale: Locale = numberLocale()): String =
 // Scale the typed decimal exactly. Math.round(Double) loses decimal ties and
 // silently clamps oversized inputs to Long.MAX_VALUE.
 internal fun String.toScaledCostOrNull(scale: Int, locale: Locale): Long? {
-    val raw = trim().replace(DecimalFormatSymbols.getInstance(locale).decimalSeparator, '.')
+    val raw = normalizedCostInput(locale)
     if (raw.any { it !in '0'..'9' && it != '.' && it != '-' && it != '+' }) return null
     val decimal = raw.toBigDecimalOrNull() ?: return null
     val rounding = if (decimal.signum() < 0) RoundingMode.HALF_DOWN else RoundingMode.HALF_UP

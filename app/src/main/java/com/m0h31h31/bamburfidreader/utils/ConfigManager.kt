@@ -356,7 +356,8 @@ object ConfigManager {
         val traditional = language == AppLanguage.TRADITIONAL_CHINESE
         if (language == AppLanguage.SIMPLIFIED_CHINESE) return chinese.ifBlank { english }
         if (language == AppLanguage.ENGLISH || language == AppLanguage.SYSTEM) return english.ifBlank { chinese }
-        val field = key + if (traditional) "ZhTW" else language.tag.replaceFirstChar { it.uppercaseChar() }
+        // Keep regional notices distinct (messageZhTW, messagePtBR, messagePtPT).
+        val field = key + language.tag.replace("-", "").replaceFirstChar { it.uppercaseChar() }
         json.optString(field).takeIf { it.isNotBlank() }?.let { return it }
         val source = if (traditional) key else key + "En"
         val current = json.optString(source)

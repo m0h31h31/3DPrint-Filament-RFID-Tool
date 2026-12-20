@@ -19,11 +19,56 @@ class AppLanguageTest {
     fun usesFirstSupportedSystemLanguageAndDefaultsToEnglish() {
         fun resolve(vararg tags: String) = AppLanguage.resolve(tags.map(Locale::forLanguageTag))
         assertEquals(Locale.ENGLISH, resolve())
-        assertEquals(Locale.ENGLISH, resolve("it-IT", "pl-PL"))
-        assertEquals("es-MX", resolve("it", "es-MX", "en").toLanguageTag())
+        assertEquals(Locale.ENGLISH, resolve("et-EE", "is-IS"))
+        assertEquals("es-MX", resolve("et", "es-MX", "en").toLanguageTag())
+        assertEquals("it-IT", resolve("it-IT", "pl-PL").toLanguageTag())
         assertEquals("fr-CA", resolve("fr-CA", "de-DE").toLanguageTag())
         assertEquals(AppLanguage.KOREAN, AppLanguage.forLocale(resolve("ko-KR")))
         assertEquals(AppLanguage.JAPANESE, AppLanguage.forLocale(resolve("ja-JP")))
+    }
+
+    @Test
+    fun followsSystemInAllThirtyAdditionalCountries() {
+        val locales = listOf(
+            "it-IT", "ru-RU", "pt-BR", "pt-PT", "nl-NL", "pl-PL", "cs-CZ", "tr-TR", "th-TH",
+            "vi-VN", "id-ID", "ms-MY", "hi-IN", "uk-UA", "sv-SE", "da-DK", "nb-NO", "fi-FI",
+            "el-GR", "hu-HU", "ro-RO", "sk-SK", "he-IL", "ar-SA", "ar-AE", "ar-EG", "fil-PH",
+            "bg-BG", "hr-HR", "sr-RS"
+        )
+        for (tag in locales) {
+            val system = listOf(Locale.ROOT, Locale.forLanguageTag(tag), Locale.ENGLISH)
+            val expected = if (tag.startsWith("pt-")) tag else tag.substringBefore('-')
+            assertEquals(tag, expected, AppLanguage.forLocale(AppLanguage.resolve(system))?.tag)
+        }
+    }
+
+    @Test
+    fun aliasesAndRegionalVariantsUseBundledResources() {
+        for ((tag, expected) in mapOf(
+            "in-ID" to "id", "iw-IL" to "he", "tl-PH" to "fil", "no-NO" to "nb",
+            "pt" to "pt-BR", "pt-Latn-BR" to "pt-BR", "pt-Latn-PT" to "pt-PT", "pt-AO" to "pt-PT"
+        )) {
+            val locale = Locale.forLanguageTag(tag)
+            assertEquals(tag, expected, AppLanguage.forLocale(locale)?.tag)
+            val resolved = AppLanguage.resolve(listOf(locale))
+            assertEquals(tag, expected, AppLanguage.forLocale(resolved)?.tag)
+        }
+        assertEquals("sr-Cyrl-RS", AppLanguage.resolve(listOf(Locale.forLanguageTag("sr-Latn-RS"))).toLanguageTag())
+    }
+
+    @Test
+    fun manualChoiceSurvivesRestoringPreferencesAndSwitchingBackToSystem() {
+        val system = listOf(Locale.forLanguageTag("fr-CA"))
+        for (language in AppLanguage.entries.filterNot { it == AppLanguage.SYSTEM }) {
+            val selected = AppLanguage.fromPreference(language.tag)
+            assertEquals(language, selected)
+            val applied = AppLanguage.resolve(system, selected)
+            assertEquals(language.tag, applied.toLanguageTag())
+            assertEquals(language, AppLanguage.forLocale(applied))
+        }
+        for (tag in listOf(null, AppLanguage.SYSTEM.tag, "unknown")) {
+            assertEquals(system.first(), AppLanguage.resolve(system, AppLanguage.fromPreference(tag)))
+        }
     }
 
     @Test
@@ -53,23 +98,34 @@ class AppLanguageTest {
     @Test
     fun allSelectableLanguagesAreCompleteAndKeepFormatArguments() {
         val supported = AppLanguage.entries.filterNot { it == AppLanguage.SYSTEM }.map { it.tag }
-        assertEquals(supported.toSet(), elements("xml/locales_config.xml", "locale")
-            .map { it.getAttribute("android:name") }.toSet())
+        assertEquals(supported.distinct(), elements("xml/locales_config.xml", "locale")
+            .map { it.getAttribute("android:name") })
         val english = strings("values-en")
         assertEquals(english, strings("values"))
         val format = Regex("""%(?:[0-9]+\$)?[0-9.]*[sdf%]""")
         fun args(text: String) = format.findAll(text).map { it.value }.sorted().toList()
         val han = Regex("""\p{IsHan}""")
         for ((key, text) in english) assertFalse("Unexpected Chinese in $key", han.containsMatchIn(text))
-        val nonCjk = setOf("values-de", "values-fr", "values-es", "values-ko")
-        val directories = supported.map { "values-" + it.replace("-", "-r") } +
-            listOf("values-zh", "values-zh-rSG", "values-zh-rHK", "values-zh-rMO")
+        val directories = supported.map {
+            when (it) {
+                "id" -> "values-in"
+                "he" -> "values-iw"
+                "fil" -> "values-b+fil"
+                else -> "values-" + it.replace("-", "-r")
+            }
+        } + listOf("values-zh", "values-zh-rSG", "values-zh-rHK", "values-zh-rMO")
         for (directory in directories) {
             val localized = strings(directory)
             assertEquals(directory, english.keys, localized.keys)
+            if (directory != "values-en") {
+                for (key in listOf("app_language", "app_language_system", "user_agreement_content")) {
+                    assertFalse("Untranslated $directory/$key", localized[key] == english[key])
+                }
+            }
+            val allowHan = directory.startsWith("values-zh") || directory == "values-ja"
             for ((key, value) in localized) {
                 assertTrue("$directory/$key", value.isNotBlank())
-                if (directory in nonCjk) assertFalse("$directory/$key", han.containsMatchIn(value))
+                if (!allowHan) assertFalse("$directory/$key", han.containsMatchIn(value))
                 assertEquals("Use escaped spaces for $directory/$key", value.trim(), value)
                 assertEquals("$directory/$key", args(english.getValue(key)), args(value))
             }
@@ -103,8 +159,7 @@ class AppLanguageTest {
             for (key in listOf("message", "adMessage")) {
                 val suffix = when (language) {
                     AppLanguage.SIMPLIFIED_CHINESE -> ""
-                    AppLanguage.TRADITIONAL_CHINESE -> "ZhTW"
-                    else -> tag.replaceFirstChar { it.uppercaseChar() }
+                    else -> tag.replace("-", "").replaceFirstChar { it.uppercaseChar() }
                 }
                 assertEquals(config.getString(key + suffix), ConfigManager.localizedNotice(config, key, language) { null })
             }
@@ -138,7 +193,9 @@ class AppLanguageTest {
         for ((tag, expected) in mapOf(
             "zh-CN" to "zho", "zh-Hant-HK" to "zho-hk", "zh-TW" to "zho-tw",
             "en-US" to "eng", "es" to "spa", "fr" to "fra", "de" to "deu",
-            "ja" to "jpn", "ko" to "kor", "it" to "eng"
+            "ja" to "jpn", "ko" to "kor", "it" to "eng",
+            "ru-RU" to "rus", "id-ID" to "ind", "ar-EG" to "ara",
+            "pt-BR" to "pon", "pt-PT" to "por"
         )) assertEquals(expected, geetestLanguage(Locale.forLanguageTag(tag)))
     }
 

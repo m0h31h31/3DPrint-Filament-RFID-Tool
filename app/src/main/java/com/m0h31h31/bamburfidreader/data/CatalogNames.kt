@@ -31,7 +31,10 @@ internal object CatalogNames {
         names = current
     }
 
-    private val displayTags = listOf("zh-TW", "de", "fr", "es", "ja", "ko")
+    // zh and en identify the source color. Only copy translations of that same color.
+    private val displayTags = AppLanguage.entries
+        .filterNot { it == AppLanguage.SYSTEM || it == AppLanguage.SIMPLIFIED_CHINESE || it == AppLanguage.ENGLISH }
+        .map { it.tag }
 
     // An older external dictionary may lack translations. Never substitute a different color
     // or override a non-empty translation supplied by the user's current dictionary.
@@ -73,11 +76,13 @@ internal object CatalogNames {
         val en = english.ifBlank { name("en") }
         // Older rows may have cached English in both columns.
         val zh = if (chinese.isBlank() || chinese == en) name("zh").ifBlank { chinese } else chinese
-        return when (AppLanguage.forLocale(locale)) {
+        return when (val language = AppLanguage.forLocale(locale)) {
             AppLanguage.SIMPLIFIED_CHINESE -> zh.ifBlank { en }
             AppLanguage.TRADITIONAL_CHINESE -> name("zh-TW").ifBlank { traditional(zh) }.ifBlank { en }
             AppLanguage.ENGLISH, null -> en.ifBlank { zh }
-            else -> name(locale.language).ifBlank { en }.ifBlank { zh }
+            // Use the exact catalog key for pt-BR/pt-PT and Android language aliases.
+            // Older downloaded dictionaries may only have a shared "pt" entry.
+            else -> name(language.tag).ifBlank { name(locale.language) }.ifBlank { en }.ifBlank { zh }
         }
     }
 

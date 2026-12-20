@@ -45,6 +45,11 @@ internal fun geetestLanguage(locale: Locale): String = when (AppLanguage.forLoca
     AppLanguage.GERMAN -> "deu"
     AppLanguage.FRENCH -> "fra"
     AppLanguage.SPANISH -> "spa"
+    AppLanguage.RUSSIAN -> "rus"
+    AppLanguage.INDONESIAN -> "ind"
+    AppLanguage.ARABIC -> "ara"
+    AppLanguage.BRAZILIAN_PORTUGUESE -> "pon"
+    AppLanguage.EUROPEAN_PORTUGUESE -> "por"
     else -> "eng"
 }
 

@@ -1,7 +1,9 @@
 package com.m0h31h31.bamburfidreader
 
 import android.content.res.Configuration
+import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.m0h31h31.bamburfidreader.data.CatalogNames
 import com.m0h31h31.bamburfidreader.utils.ConfigManager
@@ -28,7 +30,7 @@ class AppLanguageInstrumentedTest {
             "zh-Hans-CN" to "应用语言",
             "zh-Hans-SG" to "应用语言",
             "en-AU" to "App language",
-            "it-IT" to "App language",
+            "et-EE" to "App language",
             "ja-JP" to "アプリの言語",
             "ko-KR" to "앱 언어",
             "de-AT" to "App-Sprache",
@@ -39,6 +41,49 @@ class AppLanguageInstrumentedTest {
             val config = Configuration().apply { setLocale(Locale.forLanguageTag(tag)) }
             val local = context.createConfigurationContext(config)
             assertEquals(tag, label, local.getString(R.string.app_language))
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun restoringSystemLocaleAlsoRestoresItsLayoutDirection() {
+        val root = InstrumentationRegistry.getInstrumentation().targetContext
+        for ((tag, previous) in listOf("ar-EG" to "en", "he-IL" to "pt-BR", "it-IT" to "ar")) {
+            val locale = Locale.forLanguageTag(tag)
+            val config = Configuration().apply {
+                setLocale(locale)
+                setLayoutDirection(Locale.forLanguageTag(previous))
+            }
+            val restored = root.createConfigurationContext(config).withAppLanguage().resources.configuration
+            assertEquals(tag, locale, restored.locales[0])
+            assertEquals(tag, android.text.TextUtils.getLayoutDirectionFromLocale(locale), restored.layoutDirection)
+        }
+    }
+
+    @Test
+    fun allSelectableLocalesLoadTheirOwnStringsAndLayoutDirection() {
+        val root = InstrumentationRegistry.getInstrumentation().targetContext
+        fun local(locale: Locale) = root.createConfigurationContext(Configuration().apply { setLocale(locale) })
+        val english = local(Locale.ENGLISH)
+        for (language in AppLanguage.entries.filter { it != AppLanguage.SYSTEM }) {
+            val context = local(Locale.forLanguageTag(language.tag))
+            val rtl = language == AppLanguage.ARABIC || language == AppLanguage.HEBREW
+            assertEquals(
+                language.tag,
+                if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR,
+                context.resources.configuration.layoutDirection
+            )
+            if (language != AppLanguage.ENGLISH) {
+                for (id in listOf(R.string.app_language_system, R.string.user_agreement_content)) {
+                    assertTrue(language.tag, context.getString(id) != english.getString(id))
+                }
+            }
+        }
+        for (tag in listOf("in-ID", "iw-IL", "tl-PH", "no-NO", "sr-Latn-RS", "ar-SA", "ar-AE", "ar-EG")) {
+            val locale = Locale.forLanguageTag(tag)
+            val manual = local(Locale.forLanguageTag(requireNotNull(AppLanguage.forLocale(locale)).tag))
+            val automatic = local(AppLanguage.resolve(listOf(locale)))
+            assertEquals(tag, manual.getString(R.string.user_agreement_content), automatic.getString(R.string.user_agreement_content))
         }
     }
 
