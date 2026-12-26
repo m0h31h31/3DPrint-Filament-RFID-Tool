@@ -444,15 +444,53 @@
     <string name="inventory_outbound_success">Outbound successful</string>
     <string name="inventory_outbound_failed_detail">Outbound failed: %1$s</string>
 
-    <string name="status_device_no_nfc">This device does not support NFC.</string>
+    <string name="status_device_no_nfc">NFC is unavailable here. You can still manage inventory and calculate costs.</string>
     <string name="status_nfc_disabled">NFC is off. Enable it in system settings.</string>
+    <string name="config_prefer_nfc_dispatch">Prefer system NFC dispatch</string>
+    <string name="config_prefer_nfc_dispatch_desc">Try if taps fail in the app. Hardware limits still apply.</string>
+    <string name="status_nfc_service_unavailable">NFC service unavailable. Check NFC settings, then return to the app to retry.</string>
+    <string name="status_nfc_dispatch_fallback">Switched to system NFC dispatch. Tap a tag.</string>
+    <string name="status_nfc_reader_fallback">Switched to reader mode. Tap a tag.</string>
+    <string name="status_nfc_retap">Move the tag away, then tap it again.</string>
+    <string name="nfc_compat_mode_failure_format">%1$s mode · %2$s</string>
+    <string name="nfc_dispatch_preference_saved">NFC dispatch preference updated.</string>
+    <string name="nfc_diag_title">NFC diagnostics &amp; feedback</string>
+    <string name="nfc_diag_subtitle">Read-only test with optional feedback</string>
+    <string name="nfc_diag_intro">Use your own MIFARE Classic tag for one read-only test. The app will not write to the tag, add it to inventory or change the compatibility mode.</string>
+    <string name="nfc_diag_privacy">The test runs on this device. Only if you confirm, the app shares the phone manufacturer and model, Android API level, app version, NFC delivery method, detected tag interfaces, timings and results by mode. No tag IDs, keys or unique device identifiers are included.</string>
+    <string name="nfc_diag_start">Start test</string>
+    <string name="nfc_diag_waiting">Within 20 seconds, hold your tag against the NFC area of the phone.</string>
+    <string name="nfc_diag_reading">Reading the tag. Hold it still.</string>
+    <string name="nfc_diag_report">Report (JSON)</string>
+    <string name="nfc_diag_copy">Copy report</string>
+    <string name="nfc_diag_copied">Copied</string>
+    <string name="nfc_diag_copy_failed">Copy failed</string>
+    <string name="nfc_diag_retry">Retest</string>
+    <string name="nfc_diag_submit">Send report</string>
+    <string name="nfc_diag_confirm">Send this report?</string>
+    <string name="nfc_diag_destination">Send to %1$s for NFC compatibility statistics. Reports are scheduled for deletion after 90 days.</string>
+    <string name="nfc_diag_sending">Sending report…</string>
+    <string name="nfc_diag_sent">Report sent. Thank you.</string>
+    <string name="nfc_diag_failed">Could not send the report. You can copy it or try sending it again.</string>
+    <string name="nfc_diag_busy">Another operation is in progress. Finish it first, then try again.</string>
+    <string name="nfc_diag_no_tag_reader">No tag detected in 20 seconds. Hold it closer to the NFC area or turn on “Prefer system NFC dispatch” and retry.</string>
+    <string name="nfc_diag_no_tag_dispatch">No tag detected in 20 seconds. Turn off “Prefer system NFC dispatch” and retry.</string>
+    <string name="nfc_diag_no_uid">Tag detected, but its ID is missing. Try a known working tag.</string>
+    <string name="nfc_diag_no_mifare">The MIFARE Classic interface was unavailable. Try a known compatible tag before drawing conclusions about phone support.</string>
+    <string name="nfc_diag_tag_lost">Tag connection lost or expired. Move the tag away, then tap and hold it still.</string>
+    <string name="nfc_diag_connect">Tag detected, but connection failed. Move it away, tap again and check the NFC settings.</string>
+    <string name="nfc_diag_auth">Connected, but authentication failed. Retry with a test tag supported by this app.</string>
+    <string name="nfc_diag_read">Authentication passed, but reading failed. Hold the tag still and test again to compare.</string>
+    <string name="nfc_diag_io">NFC communication failed. Turn NFC off and on, then retry.</string>
+    <string name="nfc_diag_partial">Only some modes could read the tag. Try %1$s mode. Your settings are unchanged.</string>
+    <string name="nfc_diag_ok">All three modes read one block. This does not verify writes or full-tag reads.</string>
     <string name="status_waiting_tag">Waiting for RFID tag</string>
     <string name="status_uid_missing">UID not found</string>
     <string name="status_read_success">Read success</string>
     <string name="status_read_partial">Partial read</string>
     <string name="status_read_failed">Read failed</string>
 
-    <string name="error_mifare_unsupported">MIFARE Classic not supported</string>
+    <string name="error_mifare_unsupported">Tag detected. The tag or system does not support MIFARE Classic reads or writes.</string>
     <string name="error_read_exception">Read exception</string>
 
     <string name="tab_creality">Creality</string>
@@ -900,7 +938,7 @@
     <!-- Bambu NFC operator messages -->
     <string name="bambu_nfc_uid_missing">UID missing</string>
     <string name="bambu_nfc_key_derivation_failed_format">Bambu key derivation failed: %1$s</string>
-    <string name="bambu_nfc_mifare_unsupported">MIFARE Classic not supported</string>
+    <string name="bambu_nfc_mifare_unsupported">Tag detected. The tag or system does not support MIFARE Classic reads or writes.</string>
     <string name="bambu_nfc_tag_expired">Tag handle expired. Remove the tag and tap again.</string>
     <string name="bambu_nfc_tag_expired_detail_format">Tag handle expired. Remove the tag and tap again. (%1$s)</string>
     <string name="bambu_nfc_cause_tag_lost">Tag moved out of range</string>

@@ -7,7 +7,7 @@ import androidx.annotation.StringRes
 import com.m0h31h31.bamburfidreader.R
 import com.m0h31h31.bamburfidreader.RawTagReadData
 import com.m0h31h31.bamburfidreader.deriveBambuKeys
-import java.io.IOException
+import com.m0h31h31.bamburfidreader.nfc.MifareClassicSession.NfcErrorKind
 import java.util.Locale
 
 private const val BAMBU_SECTOR_COUNT = 16
@@ -99,13 +99,13 @@ object BambuMifareOperator {
         appendLog: (String, String) -> Unit = { _, _ -> },
         onStatus: (String) -> Unit = {}
     ): BambuNfcResult {
-        val uid = tag.id ?: return BambuNfcResult.Failure(
+        val uid = tag.id?.takeIf { it.isNotEmpty() } ?: return BambuNfcResult.Failure(
             message = context.nfcText(R.string.bambu_nfc_uid_missing),
             reason = BambuNfcFailureReason.UID_MISSING
         )
         val uidHex = uid.toHex()
         val sectorKeys = runCatching { deriveBambuKeys(uid) }.getOrElse { error ->
-            appendLog("E", "Key derivation failed: ${error.message}")
+            appendLog("E", "Key derivation failed: ${error.javaClass.simpleName}")
             return BambuNfcResult.Failure(
                 message = context.nfcText(
                     R.string.bambu_nfc_key_derivation_failed_format,
@@ -118,29 +118,27 @@ object BambuMifareOperator {
         val keyB0Hex = sectorKeys.getOrNull(0)?.second?.toHex().orEmpty()
         val keyA1Hex = sectorKeys.getOrNull(1)?.first?.toHex().orEmpty()
         val keyB1Hex = sectorKeys.getOrNull(1)?.second?.toHex().orEmpty()
-        logDerivedKeys(uidHex, uid.size, sectorKeys, config, logger, appendLog)
+        logKeyDerivation(sectorKeys.size, config, logger, appendLog)
         if (config.postKeyDerivationDelayMs > 0) {
             appendLog("D", "Waiting ${config.postKeyDerivationDelayMs}ms after Bambu key derivation before MIFARE access")
             Thread.sleep(config.postKeyDerivationDelayMs)
         }
 
-        val mifare = MifareClassic.get(tag) ?: return BambuNfcResult.Failure(
-            message = context.nfcText(
-                R.string.bambu_nfc_mifare_unsupported
-            ),
-            reason = BambuNfcFailureReason.MIFARE_UNSUPPORTED,
-            uidHex = uidHex,
-            keyA0Hex = keyA0Hex,
-            keyB0Hex = keyB0Hex,
-            keyA1Hex = keyA1Hex,
-            keyB1Hex = keyB1Hex
-        )
-
+        var mifare: MifareClassic? = null
         return try {
+            mifare = MifareClassic.get(tag) ?: return BambuNfcResult.Failure(
+                message = context.nfcText(R.string.bambu_nfc_mifare_unsupported),
+                reason = BambuNfcFailureReason.MIFARE_UNSUPPORTED,
+                uidHex = uidHex,
+                keyA0Hex = keyA0Hex,
+                keyB0Hex = keyB0Hex,
+                keyA1Hex = keyA1Hex,
+                keyB1Hex = keyB1Hex
+            )
             mifare.connect()
             MifareClassicSession.applyTimeout(mifare, config.mifareTimeoutMs, appendLog)
             if (config.postConnectDelayMs > 0) Thread.sleep(config.postConnectDelayMs)
-            appendLog("D", "Bambu operator connect OK UID=$uidHex sectorCount=${mifare.sectorCount}")
+            appendLog("D", "Bambu operator connect OK sectorCount=${mifare.sectorCount}")
 
             when (operation) {
                 is BambuNfcOperation.ReadRaw -> readRaw(
@@ -204,8 +202,8 @@ object BambuMifareOperator {
                 )
             }
         } catch (e: Exception) {
-            appendLog("E", "Bambu operator failed: ${e.javaClass.simpleName}: ${e.message}")
             val kind = MifareClassicSession.classifyError(e)
+            appendLog("E", "Bambu operator failed: ${e.javaClass.simpleName} kind=$kind")
             val cause = causeText(context, kind)
             BambuNfcResult.Failure(
                 message = if (MifareClassicSession.isStaleErrorKind(kind)) {
@@ -221,31 +219,27 @@ object BambuMifareOperator {
                 staleTag = MifareClassicSession.isStaleErrorKind(kind)
             )
         } finally {
-            try {
-                mifare.close()
-                appendLog("I", "Bambu operator closed MIFARE Classic")
-            } catch (_: IOException) {
+            if (mifare != null) {
+                try {
+                    mifare.close()
+                    appendLog("I", "Bambu operator closed MIFARE Classic")
+                } catch (e: Exception) {
+                    appendLog("D", "MIFARE close failed: ${e.javaClass.simpleName}")
+                }
             }
         }
     }
 
-    private fun logDerivedKeys(
-        uidHex: String,
-        uidLength: Int,
-        sectorKeys: List<Pair<ByteArray, ByteArray>>,
+    private fun logKeyDerivation(
+        sectorCount: Int,
         config: NfcCompatibilityConfig,
         logger: (String) -> Unit,
         appendLog: (String, String) -> Unit
     ) {
-        val preview = sectorKeys.take(4).mapIndexed { sector, keys ->
-            "S$sector A=${keys.first.toHex()} B=${keys.second.toHex()}"
-        }.joinToString(separator = " | ")
-        val summary = "Bambu key derivation UID=$uidHex uidBytes=$uidLength sectors=${sectorKeys.size} mode=${config.mode} postKeyDelay=${config.postKeyDerivationDelayMs}ms reconnectAfterFailedAuth=${config.reconnectAfterFailedAuth} $preview"
+        val summary = "Bambu key derivation complete sectors=$sectorCount mode=${config.mode} " +
+            "postKeyDelay=${config.postKeyDerivationDelayMs}ms reconnectAfterFailedAuth=${config.reconnectAfterFailedAuth}"
         logger(summary)
         appendLog("I", summary)
-        sectorKeys.forEachIndexed { sector, keys ->
-            appendLog("D", "Bambu derived key S$sector KeyA=${keys.first.toHex()} KeyB=${keys.second.toHex()}")
-        }
     }
 
     private fun readRaw(
@@ -258,8 +252,9 @@ object BambuMifareOperator {
         logger: (String) -> Unit,
         appendLog: (String, String) -> Unit
     ): BambuNfcResult {
-        logger("UID: $uidHex")
-        appendLog("I", "Start Bambu read UID: $uidHex")
+        val readStage = "Start Bambu read full=$readAllSectors"
+        logger(readStage)
+        appendLog("I", readStage)
         val rawBlocks = MutableList<ByteArray?>(mifare.blockCount) { null }
         val errors = ArrayList<String>()
         val targetSectorCount = minOf(BAMBU_SECTOR_COUNT, mifare.sectorCount)
@@ -284,7 +279,7 @@ object BambuMifareOperator {
                 appendLog = appendLog
             )
             if (auth is MifareClassicSession.AuthResult.StaleTag) {
-                return staleFailure(context, auth.message, uidHex, sectorKeys)
+                return staleFailure(context, auth.kind, uidHex, sectorKeys)
             }
             if (auth !is MifareClassicSession.AuthResult.Success) {
                 val error = context.nfcText(R.string.bambu_nfc_read_auth_failed_format, sector)
@@ -309,7 +304,7 @@ object BambuMifareOperator {
                 }
                 when (block) {
                     is BlockReadResult.Success -> rawBlocks[blockIndex] = block.data
-                    is BlockReadResult.Stale -> return staleFailure(context, block.message, uidHex, sectorKeys)
+                    is BlockReadResult.Stale -> return staleFailure(context, block.kind, uidHex, sectorKeys)
                     is BlockReadResult.Failure -> {
                         val error = context.nfcText(R.string.bambu_nfc_read_block_failed_format,
                             blockIndex,
@@ -359,7 +354,7 @@ object BambuMifareOperator {
         val zeroBlock = ByteArray(16)
         val originalBlock0 = run {
             val auth = authenticate(mifare, 0, listOf(sectorKeys[0].first), listOf(ffKey), config, appendLog)
-            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.message)
+            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.kind)
             if (auth !is MifareClassicSession.AuthResult.Success) {
                 return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_sector0_auth_failed))
             }
@@ -367,7 +362,7 @@ object BambuMifareOperator {
                 authenticate(mifare, 0, listOf(sectorKeys[0].first), listOf(ffKey), config, appendLog)
             }) {
                 is BlockReadResult.Success -> block.data
-                is BlockReadResult.Stale -> return staleMessage(context, block.message)
+                is BlockReadResult.Stale -> return staleMessage(context, block.kind)
                 is BlockReadResult.Failure -> return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_read_block0_failed))
             }
         }
@@ -378,7 +373,7 @@ object BambuMifareOperator {
             val reset = resetTrailerToDefaultFf(mifare, sector, sectorKeys[sector], config, context, appendLog)
             when (reset) {
                 is StepResult.Ok -> Unit
-                is StepResult.Stale -> return staleMessage(context, reset.message)
+                is StepResult.Stale -> return staleMessage(context, reset.kind)
                 is StepResult.Failed -> return BambuNfcResult.Message(
                     false,
                     context.nfcText(R.string.bambu_nfc_format_trailer_reset_failed_format,
@@ -392,7 +387,7 @@ object BambuMifareOperator {
         for (sector in 0 until targetSectorCount) {
             onStatus(context.nfcText(R.string.bambu_nfc_format_clearing_status_format, sector + 1, targetSectorCount))
             val auth = authenticate(mifare, sector, listOf(ffKey), listOf(ffKey), config, appendLog)
-            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.message)
+            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.kind)
             if (auth !is MifareClassicSession.AuthResult.Success) {
                 return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_sector_ff_auth_failed_format, sector))
             }
@@ -406,7 +401,7 @@ object BambuMifareOperator {
                     authenticate(mifare, sector, listOf(ffKey), listOf(ffKey), config, appendLog)
                 }) {
                     is StepResult.Ok -> Unit
-                    is StepResult.Stale -> return staleMessage(context, write.message)
+                    is StepResult.Stale -> return staleMessage(context, write.kind)
                     is StepResult.Failed -> return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_zero_write_failed_detail_format, blockIndex, write.message))
                 }
             }
@@ -414,7 +409,7 @@ object BambuMifareOperator {
 
         for (sector in 0 until targetSectorCount) {
             val auth = authenticate(mifare, sector, listOf(ffKey), listOf(ffKey), config, appendLog)
-            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.message)
+            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.kind)
             if (auth !is MifareClassicSession.AuthResult.Success) {
                 return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_verify_ff_auth_failed_format, sector))
             }
@@ -436,7 +431,7 @@ object BambuMifareOperator {
                             return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_verify_block_not_zero_format, blockIndex))
                         }
                     }
-                    is BlockReadResult.Stale -> return staleMessage(context, block.message)
+                    is BlockReadResult.Stale -> return staleMessage(context, block.kind)
                     is BlockReadResult.Failure -> return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_format_verify_read_failed_format, blockIndex))
                 }
             }
@@ -456,7 +451,7 @@ object BambuMifareOperator {
         val stages = BambuFormatPlanner.trailerResetStages(sectorKey.first, sectorKey.second)
         for (stage in stages) {
             val auth = authenticate(mifare, sector, emptyList(), listOf(stage.requiredKeyB), config, appendLog)
-            if (auth is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(auth.message)
+            if (auth is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(auth.kind)
             if (!BambuFormatPlanner.canResetTrailer(auth)) {
                 return tryResetDefaultTrailerWithFf(mifare, sector, trailerBlock, config, context, appendLog)
             }
@@ -471,7 +466,7 @@ object BambuMifareOperator {
         }
         val ffKey = ByteArray(6) { 0xFF.toByte() }
         val verify = authenticate(mifare, sector, listOf(ffKey), listOf(ffKey), config, appendLog)
-        if (verify is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(verify.message)
+        if (verify is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(verify.kind)
         return if (verify is MifareClassicSession.AuthResult.Success) {
             StepResult.Ok
         } else {
@@ -489,7 +484,7 @@ object BambuMifareOperator {
     ): StepResult {
         val ffKey = ByteArray(6) { 0xFF.toByte() }
         val auth = authenticate(mifare, sector, emptyList(), listOf(ffKey), config, appendLog)
-        if (auth is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(auth.message)
+        if (auth is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(auth.kind)
         if (!BambuFormatPlanner.canResetTrailer(auth)) {
             return StepResult.Failed(context.nfcText(R.string.bambu_nfc_trailer_keyb_auth_failed))
         }
@@ -526,7 +521,7 @@ object BambuMifareOperator {
             val reauth = { authenticate(mifare, sector, keysA, keysB, config, appendLog) }
 
             val auth = reauth()
-            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.message)
+            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.kind)
             if (auth !is MifareClassicSession.AuthResult.Success) {
                 return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_write_sector_ff_auth_failed_format, sector))
             }
@@ -561,7 +556,7 @@ object BambuMifareOperator {
                                 continue
                             }
                         }
-                        is BlockReadResult.Stale -> return staleMessage(context, current.message)
+                        is BlockReadResult.Stale -> return staleMessage(context, current.kind)
                         is BlockReadResult.Failure -> Unit // 读取失败则照常写入
                     }
                 }
@@ -571,10 +566,10 @@ object BambuMifareOperator {
                     // 不同设备上表现为传输失败或断连。这两种都归为“写入失败”，避免误导成断连/重试用尽。
                     // （同 UID 数据已被前面的“相同则跳过”逻辑跳过，不会走到这里。）
                     is StepResult.Stale -> if (blockIndex == 0) {
-                        appendLog("W", "block 0 write stale, treat as not-writable: ${write.message}")
+                        appendLog("W", "block 0 write stale, treat as not-writable: ${write.kind}")
                         return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_write_block0_not_writable))
                     } else {
-                        return staleMessage(context, write.message)
+                        return staleMessage(context, write.kind)
                     }
                     is StepResult.Failed -> if (blockIndex == 0) {
                         appendLog("W", "block 0 write failed, treat as not-writable: ${write.message}")
@@ -608,7 +603,7 @@ object BambuMifareOperator {
             val sourceKeyA = trailer.copyOfRange(0, 6)
             val sourceKeyB = trailer.copyOfRange(10, 16)
             val auth = authenticate(mifare, sector, listOf(sourceKeyA), listOf(sourceKeyB), config, appendLog)
-            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.message)
+            if (auth is MifareClassicSession.AuthResult.StaleTag) return staleMessage(context, auth.kind)
             if (auth !is MifareClassicSession.AuthResult.Success) {
                 return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_verify_sector_auth_failed_format, sector))
             }
@@ -627,7 +622,7 @@ object BambuMifareOperator {
                             return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_verify_block_mismatch_format, blockIndex))
                         }
                     }
-                    is BlockReadResult.Stale -> return staleMessage(context, actual.message)
+                    is BlockReadResult.Stale -> return staleMessage(context, actual.kind)
                     is BlockReadResult.Failure -> return BambuNfcResult.Message(false, context.nfcText(R.string.bambu_nfc_verify_block_read_failed_format, blockIndex))
                 }
             }
@@ -655,6 +650,7 @@ object BambuMifareOperator {
             reconnectAfterFailedAttempt = config.reconnectAfterFailedAuth,
             mifareTimeoutMs = config.mifareTimeoutMs,
             postConnectDelayMs = config.postConnectDelayMs,
+            throwOnStaleTag = true,
             appendLog = appendLog
         )
     }
@@ -667,7 +663,7 @@ object BambuMifareOperator {
         appendLog: (String, String) -> Unit,
         reauthenticate: () -> MifareClassicSession.AuthResult
     ): BlockReadResult {
-        var lastErrorKind: MifareClassicSession.NfcErrorKind? = null
+        var lastErrorKind: NfcErrorKind? = null
         for (attempt in 0..config.blockRetryCount) {
             try {
                 val raw = mifare.readBlock(blockIndex)
@@ -680,18 +676,19 @@ object BambuMifareOperator {
                 }
                 return BlockReadResult.Success(data)
             } catch (e: Exception) {
-                if (MifareClassicSession.isStaleTagException(e)) return BlockReadResult.Stale(e.message.orEmpty())
                 lastErrorKind = MifareClassicSession.classifyError(e)
-                appendLog("D", "read block=$blockIndex failed attempt=$attempt kind=$lastErrorKind: ${e.message}")
+                if (MifareClassicSession.isStaleErrorKind(lastErrorKind)) return BlockReadResult.Stale(lastErrorKind)
+                appendLog("D", "read block=$blockIndex failed attempt=$attempt kind=$lastErrorKind")
                 MifareClassicSession.reconnect(
                     mifare = mifare,
                     reconnectDelayMs = config.reconnectDelayMs,
                     mifareTimeoutMs = config.mifareTimeoutMs,
                     postConnectDelayMs = config.postConnectDelayMs,
+                    throwOnStaleTag = true,
                     appendLog = appendLog
                 )
                 val auth = reauthenticate()
-                if (auth is MifareClassicSession.AuthResult.StaleTag) return BlockReadResult.Stale(auth.message)
+                if (auth is MifareClassicSession.AuthResult.StaleTag) return BlockReadResult.Stale(auth.kind)
                 if (auth !is MifareClassicSession.AuthResult.Success) {
                     return BlockReadResult.Failure(context.nfcText(R.string.bambu_nfc_io_reauth_failed))
                 }
@@ -712,7 +709,7 @@ object BambuMifareOperator {
         appendLog: (String, String) -> Unit,
         reauthenticate: () -> MifareClassicSession.AuthResult
     ): StepResult {
-        var lastErrorKind: MifareClassicSession.NfcErrorKind? = null
+        var lastErrorKind: NfcErrorKind? = null
         var verifyMismatch = false
         for (attempt in 0..config.blockRetryCount) {
             try {
@@ -723,22 +720,23 @@ object BambuMifareOperator {
                 val verify = readBlockWithRetry(mifare, blockIndex, config, context, appendLog, reauthenticate)
                 when (verify) {
                     is BlockReadResult.Success -> if (verify.data.contentEquals(data)) return StepResult.Ok else verifyMismatch = true
-                    is BlockReadResult.Stale -> return StepResult.Stale(verify.message)
+                    is BlockReadResult.Stale -> return StepResult.Stale(verify.kind)
                     is BlockReadResult.Failure -> Unit
                 }
             } catch (e: Exception) {
-                if (MifareClassicSession.isStaleTagException(e)) return StepResult.Stale(e.message.orEmpty())
                 lastErrorKind = MifareClassicSession.classifyError(e)
-                appendLog("D", "write block=$blockIndex failed attempt=$attempt kind=$lastErrorKind: ${e.message}")
+                if (MifareClassicSession.isStaleErrorKind(lastErrorKind)) return StepResult.Stale(lastErrorKind)
+                appendLog("D", "write block=$blockIndex failed attempt=$attempt kind=$lastErrorKind")
                 MifareClassicSession.reconnect(
                     mifare = mifare,
                     reconnectDelayMs = config.reconnectDelayMs,
                     mifareTimeoutMs = config.mifareTimeoutMs,
                     postConnectDelayMs = config.postConnectDelayMs,
+                    throwOnStaleTag = true,
                     appendLog = appendLog
                 )
                 val auth = reauthenticate()
-                if (auth is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(auth.message)
+                if (auth is MifareClassicSession.AuthResult.StaleTag) return StepResult.Stale(auth.kind)
                 if (auth !is MifareClassicSession.AuthResult.Success) {
                     return StepResult.Failed(context.nfcText(R.string.bambu_nfc_io_reauth_failed))
                 }
@@ -791,11 +789,10 @@ object BambuMifareOperator {
 
     private fun staleFailure(
         context: Context,
-        message: String,
+        kind: NfcErrorKind,
         uidHex: String,
         sectorKeys: List<Pair<ByteArray, ByteArray>>
     ): BambuNfcResult.Failure {
-        val kind = MifareClassicSession.classifyStaleMessage(message)
         return BambuNfcResult.Failure(
             message = context.nfcText(R.string.bambu_nfc_retap_format, causeText(context, kind)),
             uidHex = uidHex,
@@ -807,45 +804,36 @@ object BambuMifareOperator {
         )
     }
 
-    private fun staleMessage(context: Context, message: String): BambuNfcResult.Message {
-        val kind = MifareClassicSession.classifyStaleMessage(message)
+    private fun staleMessage(context: Context, kind: NfcErrorKind): BambuNfcResult.Message {
         return BambuNfcResult.Message(
             false,
             context.nfcText(R.string.bambu_nfc_retap_format, causeText(context, kind))
         )
     }
 
-    /** 把失败类型翻译成本地化的原因短语，原始异常保留在诊断日志中。 */
-    private fun causeText(
-        context: Context,
-        kind: MifareClassicSession.NfcErrorKind
-    ): String = when (kind) {
-        MifareClassicSession.NfcErrorKind.TAG_LOST -> context.nfcText(R.string.bambu_nfc_cause_tag_lost)
-        MifareClassicSession.NfcErrorKind.TAG_OUT_OF_DATE -> context.nfcText(R.string.bambu_nfc_cause_tag_out_of_date)
-        MifareClassicSession.NfcErrorKind.TRANSCEIVE_FAILED -> context.nfcText(R.string.bambu_nfc_cause_transceive)
-        MifareClassicSession.NfcErrorKind.IO_ERROR -> context.nfcText(R.string.bambu_nfc_cause_io)
-        MifareClassicSession.NfcErrorKind.OTHER -> context.nfcText(R.string.bambu_nfc_cause_unknown)
+    private fun causeText(context: Context, kind: NfcErrorKind): String = when (kind) {
+        NfcErrorKind.TAG_LOST -> context.nfcText(R.string.bambu_nfc_cause_tag_lost)
+        NfcErrorKind.TAG_OUT_OF_DATE -> context.nfcText(R.string.bambu_nfc_cause_tag_out_of_date)
+        NfcErrorKind.TRANSCEIVE_FAILED -> context.nfcText(R.string.bambu_nfc_cause_transceive)
+        NfcErrorKind.IO_ERROR -> context.nfcText(R.string.bambu_nfc_cause_io)
+        NfcErrorKind.OTHER -> context.nfcText(R.string.bambu_nfc_cause_unknown)
     }
 
-    private fun retryExhaustedText(
-        context: Context,
-        kind: MifareClassicSession.NfcErrorKind?
-    ): String {
-        val cause = if (kind != null) causeText(context, kind) else context.nfcText(R.string.bambu_nfc_cause_unknown)
-        return context.nfcText(R.string.bambu_nfc_io_retry_exhausted_format, cause)
+    private fun retryExhaustedText(context: Context, kind: NfcErrorKind): String {
+        return context.nfcText(R.string.bambu_nfc_io_retry_exhausted_format, causeText(context, kind))
     }
 }
 
 private sealed class BlockReadResult {
     data class Success(val data: ByteArray) : BlockReadResult()
     data class Failure(val message: String) : BlockReadResult()
-    data class Stale(val message: String) : BlockReadResult()
+    data class Stale(val kind: NfcErrorKind) : BlockReadResult()
 }
 
 private sealed class StepResult {
     data object Ok : StepResult()
     data class Failed(val message: String) : StepResult()
-    data class Stale(val message: String) : StepResult()
+    data class Stale(val kind: NfcErrorKind) : StepResult()
 }
 
 private fun ByteArray.toHex(): String =

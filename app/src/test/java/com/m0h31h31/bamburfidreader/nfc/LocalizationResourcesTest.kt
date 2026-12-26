@@ -6,6 +6,15 @@ import java.io.File
 
 class LocalizationResourcesTest {
     private val requiredKeys = listOf(
+        "config_prefer_nfc_dispatch",
+        "config_prefer_nfc_dispatch_desc",
+        "status_device_no_nfc",
+        "status_nfc_service_unavailable",
+        "status_nfc_dispatch_fallback",
+        "status_nfc_reader_fallback",
+        "status_nfc_retap",
+        "nfc_compat_mode_failure_format",
+        "nfc_dispatch_preference_saved",
         "bambu_nfc_uid_missing",
         "bambu_nfc_mifare_unsupported",
         "bambu_nfc_tag_expired",

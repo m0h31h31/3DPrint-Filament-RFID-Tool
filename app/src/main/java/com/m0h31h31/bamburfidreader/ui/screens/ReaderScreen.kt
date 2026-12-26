@@ -1214,9 +1214,7 @@ private fun ModernReaderScreen(
                         text = statusText,
                         color = ModernWorkbenchTokens.Ink,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 Surface(

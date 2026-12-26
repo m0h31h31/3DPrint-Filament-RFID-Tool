@@ -9,7 +9,9 @@ import com.m0h31h31.bamburfidreader.data.syncCrealityMaterialDatabase
 import com.m0h31h31.bamburfidreader.data.syncFilamentDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -468,6 +470,23 @@ object ConfigManager {
             com.m0h31h31.bamburfidreader.logging.logDebug("Error parsing AppConfig userCountEndpoint: ${e.message}")
             null
         }) ?: defaultValue
+    }
+
+    // 诊断提交须由已下载的 AppConfig 显式开启，缺失或损坏时不回退到内置配置。
+    internal fun getNfcDiagnosticsEndpoint(context: Context): String = try {
+        val file = File(context.getExternalFilesDir(null) ?: context.filesDir, APP_CONFIG_FILE)
+        if (file.isFile) parseNfcDiagnosticsEndpoint(file.readText()) else ""
+    } catch (_: Exception) {
+        ""
+    }
+
+    internal fun parseNfcDiagnosticsEndpoint(content: String): String = try {
+        val json = JSONTokener(content)
+        parseLinkConfig(JSONObject(json), "nfcDiagnosticsEndpoint", null)
+            ?.takeIf { it.type.equals("url", ignoreCase = true) && json.nextClean() == '\u0000' }
+            ?.value.orEmpty()
+    } catch (_: JSONException) {
+        ""
     }
 
     fun getAnomalyReportEndpoint(context: Context): AppLinkConfig {

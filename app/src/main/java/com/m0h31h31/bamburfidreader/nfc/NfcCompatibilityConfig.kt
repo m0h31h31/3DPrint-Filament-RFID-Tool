@@ -108,12 +108,16 @@ data class NfcCompatibilityConfig(
     }
 }
 
+enum class NfcReadFailureStage { CONNECT, AUTH, READ }
+
 data class NfcCompatibilityTestResult(
     val mode: NfcCompatibilityMode,
     val readOk: Boolean,
     val writeOk: Boolean,
     val durationMs: Long,
-    val message: String = ""
+    val message: String = "",
+    val staleTag: Boolean = false,
+    val failureStage: NfcReadFailureStage? = null
 ) {
     val score: Int
         get() {
@@ -123,4 +127,28 @@ data class NfcCompatibilityTestResult(
             value -= (durationMs / 25L).toInt().coerceAtMost(250)
             return value
         }
+}
+
+internal class NfcCompatibilityReport private constructor(
+    val results: List<NfcCompatibilityTestResult>,
+    val recommended: NfcCompatibilityMode?
+) {
+    val staleTag: Boolean get() = results.lastOrNull()?.staleTag == true
+
+    companion object {
+        /** 标签失效或测试取消后，不能再操作旧标签，也不能凭部分测试结果改写用户偏好。 */
+        fun run(
+            includeWrite: Boolean,
+            test: (NfcCompatibilityConfig) -> NfcCompatibilityTestResult?
+        ): NfcCompatibilityReport? {
+            val results = mutableListOf<NfcCompatibilityTestResult>()
+            for (mode in NfcCompatibilityMode.values()) {
+                val result = test(NfcCompatibilityConfig.forMode(mode)) ?: return null
+                results += result
+                if (result.staleTag) return NfcCompatibilityReport(results, null)
+            }
+            val best = results.filter { it.readOk && (!includeWrite || it.writeOk) }.maxByOrNull { it.score }
+            return NfcCompatibilityReport(results, best?.mode)
+        }
+    }
 }

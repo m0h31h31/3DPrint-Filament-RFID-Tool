@@ -181,6 +181,9 @@ private fun ModernMiscScreen(
     onSaveKeysToFileChange: (Boolean) -> Unit,
     nfcCompatibilityMode: NfcCompatibilityMode,
     onNfcCompatibilityModeChange: (NfcCompatibilityMode) -> Unit,
+    preferNfcForegroundDispatch: Boolean,
+    onPreferNfcForegroundDispatchChange: (Boolean) -> Unit,
+    onOpenNfcDiagnostics: () -> Unit,
     nfcCompatibilityTestInProgress: Boolean,
     onStartNfcCompatibilityReadTest: () -> String,
     onStartNfcCompatibilityWriteTest: () -> String,
@@ -446,6 +449,16 @@ private fun ModernMiscScreen(
                     )
                 }
                 ModernDivider()
+                ModernSettingRow(
+                    title = stringResource(R.string.config_prefer_nfc_dispatch),
+                    subtitle = stringResource(R.string.config_prefer_nfc_dispatch_desc)
+                ) {
+                    AppSwitch(
+                        checked = preferNfcForegroundDispatch,
+                        onCheckedChange = onPreferNfcForegroundDispatchChange
+                    )
+                }
+                ModernDivider()
                 ModernChoiceRow(
                     title = stringResource(R.string.nfc_compat_mode_title),
                     subtitle = stringResource(R.string.nfc_compat_mode_short_desc)
@@ -485,6 +498,13 @@ private fun ModernMiscScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                ModernActionCard(
+                    icon = com.m0h31h31.bamburfidreader.ui.components.AppIcons.Nfc,
+                    title = stringResource(R.string.nfc_diag_title),
+                    subtitle = stringResource(R.string.nfc_diag_subtitle),
+                    onClick = onOpenNfcDiagnostics,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
             }
 
             // Features
@@ -1549,6 +1569,9 @@ fun MiscScreen(
     onSaveKeysToFileChange: (Boolean) -> Unit = {},
     nfcCompatibilityMode: NfcCompatibilityMode = NfcCompatibilityMode.BALANCED,
     onNfcCompatibilityModeChange: (NfcCompatibilityMode) -> Unit = {},
+    preferNfcForegroundDispatch: Boolean = false,
+    onPreferNfcForegroundDispatchChange: (Boolean) -> Unit = {},
+    onOpenNfcDiagnostics: () -> Unit = {},
     nfcCompatibilityStatusMessage: String = "",
     nfcCompatibilityTestInProgress: Boolean = false,
     onStartNfcCompatibilityReadTest: () -> String = { "" },
@@ -1755,6 +1778,9 @@ fun MiscScreen(
             onSaveKeysToFileChange = onSaveKeysToFileChange,
             nfcCompatibilityMode = nfcCompatibilityMode,
             onNfcCompatibilityModeChange = onNfcCompatibilityModeChange,
+            preferNfcForegroundDispatch = preferNfcForegroundDispatch,
+            onPreferNfcForegroundDispatchChange = onPreferNfcForegroundDispatchChange,
+            onOpenNfcDiagnostics = onOpenNfcDiagnostics,
             nfcCompatibilityTestInProgress = nfcCompatibilityTestInProgress,
             onStartNfcCompatibilityReadTest = onStartNfcCompatibilityReadTest,
             onStartNfcCompatibilityWriteTest = onStartNfcCompatibilityWriteTest,
@@ -2245,6 +2271,28 @@ fun MiscScreen(
                             )
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(text = stringResource(R.string.config_prefer_nfc_dispatch))
+                                Text(
+                                    text = stringResource(R.string.config_prefer_nfc_dispatch_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            AppSwitch(
+                                checked = preferNfcForegroundDispatch,
+                                onCheckedChange = onPreferNfcForegroundDispatchChange
+                            )
+                        }
+
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2314,6 +2362,11 @@ fun MiscScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            NeuButton(
+                                text = stringResource(R.string.nfc_diag_title),
+                                onClick = onOpenNfcDiagnostics,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
                         Row(

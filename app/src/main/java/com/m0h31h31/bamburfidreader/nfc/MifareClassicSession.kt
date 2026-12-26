@@ -21,7 +21,7 @@ object MifareClassicSession {
         ) : AuthResult()
 
         data class Failure(val message: String = "") : AuthResult()
-        data class StaleTag(val message: String) : AuthResult()
+        data class StaleTag(val kind: NfcErrorKind) : AuthResult()
     }
 
     /** NFC 失败原因细分，用于给用户更精确的提示而非笼统的“连接已失效”。 */
@@ -33,31 +33,46 @@ object MifareClassicSession {
         OTHER              // 无法归类
     }
 
-    fun classifyError(error: Throwable): NfcErrorKind {
-        if (error is android.nfc.TagLostException) return NfcErrorKind.TAG_LOST
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("out of date", ignoreCase = true) -> NfcErrorKind.TAG_OUT_OF_DATE
-            message.contains("Tag was lost", ignoreCase = true) -> NfcErrorKind.TAG_LOST
-            message.contains("Transceive failed", ignoreCase = true) -> NfcErrorKind.TRANSCEIVE_FAILED
-            error is java.io.IOException -> NfcErrorKind.IO_ERROR
-            else -> NfcErrorKind.OTHER
-        }
-    }
+    private class StaleTagException(val kind: NfcErrorKind) : java.io.IOException()
 
-    /** Stale 结果里只保留了 message 字符串，据此判断是“移开”还是“句柄过期”。 */
-    fun classifyStaleMessage(message: String): NfcErrorKind =
-        if (message.contains("out of date", ignoreCase = true)) {
-            NfcErrorKind.TAG_OUT_OF_DATE
-        } else {
-            NfcErrorKind.TAG_LOST
+    private val expiredTag = Regex(
+        """\btag\s+(?:\([^)]*\)\s+)?(?:is\s+)?out of date\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun classifyError(error: Throwable): NfcErrorKind {
+        // 部分系统将底层错误包装为 IOException。只在明确失效时结束操作，
+        // 普通传输失败仍走原重试策略。限制深度以防异常链成环。
+        var current: Throwable? = error
+        var fallback = NfcErrorKind.OTHER
+        repeat(8) {
+            val cause = current ?: return fallback
+            val message = cause.message.orEmpty()
+            when {
+                cause is StaleTagException -> return cause.kind
+                cause is android.nfc.TagLostException -> return NfcErrorKind.TAG_LOST
+                expiredTag.containsMatchIn(message) -> return NfcErrorKind.TAG_OUT_OF_DATE
+                message.contains("Tag was lost", ignoreCase = true) -> return NfcErrorKind.TAG_LOST
+                message.contains("Transceive failed", ignoreCase = true) -> fallback = NfcErrorKind.TRANSCEIVE_FAILED
+                cause is java.io.IOException && fallback == NfcErrorKind.OTHER -> fallback = NfcErrorKind.IO_ERROR
+            }
+            current = cause.cause
         }
+        return fallback
+    }
 
     /** 是否属于需要“移开标签后重新贴卡”的失效类型。 */
     fun isStaleErrorKind(kind: NfcErrorKind): Boolean =
         kind == NfcErrorKind.TAG_LOST || kind == NfcErrorKind.TAG_OUT_OF_DATE
 
     fun isStaleTagException(error: Throwable): Boolean = isStaleErrorKind(classifyError(error))
+
+    // 普通失败可以交给调用方按原策略重试，失效标签必须结束整个操作。
+    internal fun AuthResult.successOrThrowIfStale(): Boolean = when (this) {
+        is AuthResult.Success -> true
+        is AuthResult.Failure -> false
+        is AuthResult.StaleTag -> throw StaleTagException(kind)
+    }
 
     fun authenticateSectorWithRetry(
         mifare: MifareClassic,
@@ -85,8 +100,9 @@ object MifareClassicSession {
             reconnectAfterFailedAttempt = reconnectAfterFailedAttempt,
             mifareTimeoutMs = mifareTimeoutMs,
             postConnectDelayMs = postConnectDelayMs,
+            throwOnStaleTag = true,
             appendLog = appendLog
-        ) is AuthResult.Success
+        ).successOrThrowIfStale()
     }
 
     fun authenticateSectorWithRetryDetailed(
@@ -188,7 +204,7 @@ object MifareClassicSession {
             true
         } catch (e: Exception) {
             if (throwOnStaleTag && isStaleTagException(e)) throw e
-            appendLog("W", "reconnect failed: ${e.javaClass.simpleName}: ${e.message}")
+            appendLog("W", "reconnect failed: ${e.javaClass.simpleName}")
             false
         }
     }
@@ -202,7 +218,8 @@ object MifareClassicSession {
         try {
             mifare.timeout = mifareTimeoutMs
         } catch (e: Exception) {
-            appendLog("D", "set MIFARE timeout failed: ${e.javaClass.simpleName}: ${e.message}")
+            if (isStaleTagException(e)) throw e
+            appendLog("D", "set MIFARE timeout failed: ${e.javaClass.simpleName}")
         }
     }
 
@@ -243,14 +260,10 @@ object MifareClassicSession {
                     "sector $sectorIndex auth false attempt=$attempt keySet=$label (KeyA=${keyA != null} KeyB=${keyB != null})"
                 )
             } catch (e: Exception) {
-                if (isStaleTagException(e)) {
-                    return AuthResult.StaleTag(e.message.orEmpty())
-                }
-                lastFailure = "sector $sectorIndex auth exception attempt=$attempt keySet=$label: ${e.message.orEmpty()}"
-                appendLog(
-                    "D",
-                    "sector $sectorIndex auth exception attempt=$attempt keySet=$label: ${e.javaClass.simpleName}: ${e.message}"
-                )
+                val kind = classifyError(e)
+                if (isStaleErrorKind(kind)) return AuthResult.StaleTag(kind)
+                lastFailure = "sector $sectorIndex auth exception attempt=$attempt keySet=$label kind=$kind"
+                appendLog("D", "$lastFailure: ${e.javaClass.simpleName}")
             }
         }
         return AuthResult.Failure(lastFailure)
@@ -273,9 +286,10 @@ object MifareClassicSession {
                     }
                     lastFailure = "sector $sectorIndex KeyA auth false index=$index"
                 } catch (e: Exception) {
-                    if (isStaleTagException(e)) return AuthResult.StaleTag(e.message.orEmpty())
-                    lastFailure = "sector $sectorIndex KeyA auth exception index=$index: ${e.message.orEmpty()}"
-                    appendLog("D", "$lastFailure")
+                    val kind = classifyError(e)
+                    if (isStaleErrorKind(kind)) return AuthResult.StaleTag(kind)
+                    lastFailure = "sector $sectorIndex KeyA auth exception index=$index kind=$kind"
+                    appendLog("D", "$lastFailure: ${e.javaClass.simpleName}")
                 }
             }
         }
@@ -287,9 +301,10 @@ object MifareClassicSession {
                     }
                     lastFailure = "sector $sectorIndex KeyB auth false index=$index"
                 } catch (e: Exception) {
-                    if (isStaleTagException(e)) return AuthResult.StaleTag(e.message.orEmpty())
-                    lastFailure = "sector $sectorIndex KeyB auth exception index=$index: ${e.message.orEmpty()}"
-                    appendLog("D", "$lastFailure")
+                    val kind = classifyError(e)
+                    if (isStaleErrorKind(kind)) return AuthResult.StaleTag(kind)
+                    lastFailure = "sector $sectorIndex KeyB auth exception index=$index kind=$kind"
+                    appendLog("D", "$lastFailure: ${e.javaClass.simpleName}")
                 }
             }
         }

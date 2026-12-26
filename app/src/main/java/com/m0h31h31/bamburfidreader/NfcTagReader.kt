@@ -52,7 +52,8 @@ sealed class RawTagReadResult {
         val keyA0Hex: String = "",
         val keyB0Hex: String = "",
         val keyA1Hex: String = "",
-        val keyB1Hex: String = ""
+        val keyB1Hex: String = "",
+        val staleTag: Boolean = false
     ) : RawTagReadResult()
 }
 
@@ -65,14 +66,19 @@ object NfcTagReader {
         logger: (String) -> Unit,
         appendLog: (String, String) -> Unit
     ): RawTagReadResult {
-        return when (val result = BambuMifareOperator.run(
+        val result = BambuMifareOperator.run(
             tag = tag,
             config = compatibilityConfig,
             operation = BambuNfcOperation.ReadRaw(readAllSectors),
             context = context,
             logger = logger,
             appendLog = appendLog
-        )) {
+        )
+        return toRawResult(result)
+    }
+
+    internal fun toRawResult(result: BambuNfcResult): RawTagReadResult {
+        return when (result) {
             is BambuNfcResult.RawRead -> RawTagReadResult.Success(result.data)
             is BambuNfcResult.Failure -> RawTagReadResult.Failure(
                 reason = when (result.reason) {
@@ -85,7 +91,8 @@ object NfcTagReader {
                 keyA0Hex = result.keyA0Hex,
                 keyB0Hex = result.keyB0Hex,
                 keyA1Hex = result.keyA1Hex,
-                keyB1Hex = result.keyB1Hex
+                keyB1Hex = result.keyB1Hex,
+                staleTag = result.staleTag
             )
 
             is BambuNfcResult.Message -> RawTagReadResult.Failure(

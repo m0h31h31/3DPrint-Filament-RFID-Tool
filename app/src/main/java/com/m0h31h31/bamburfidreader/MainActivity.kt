@@ -13,7 +13,6 @@ import android.nfc.NfcAdapter
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.Tag
-import android.nfc.TagLostException
 import android.nfc.tech.MifareClassic
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
@@ -58,6 +57,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.m0h31h31.bamburfidreader.ui.navigation.AppNavigation
 import com.m0h31h31.bamburfidreader.ui.navigation.NDEF_WRITE_ROUTE
+import com.m0h31h31.bamburfidreader.ui.screens.NfcDiagnosticController
+import com.m0h31h31.bamburfidreader.ui.screens.NfcDiagnosticsDialog
 import com.m0h31h31.bamburfidreader.ui.screens.NdefWriteRequest
 import com.m0h31h31.bamburfidreader.ui.screens.NdefWriteType
 import com.m0h31h31.bamburfidreader.ui.theme.AppUiStyle
@@ -101,9 +102,15 @@ import com.m0h31h31.bamburfidreader.nfc.MifareClassicSession
 import com.m0h31h31.bamburfidreader.nfc.MifareNdefBlock
 import com.m0h31h31.bamburfidreader.nfc.MifareNdefWriteResult
 import com.m0h31h31.bamburfidreader.nfc.NdefMusicTag
+import com.m0h31h31.bamburfidreader.nfc.AndroidNfcDiscovery
+import com.m0h31h31.bamburfidreader.nfc.NfcDelivery
+import com.m0h31h31.bamburfidreader.nfc.NfcReadFailureStage
+import com.m0h31h31.bamburfidreader.nfc.NfcDiscoveryStatus
+import com.m0h31h31.bamburfidreader.nfc.consumeNfcTag
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityConfig
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityMode
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityPreferences
+import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityReport
 import com.m0h31h31.bamburfidreader.nfc.NfcCompatibilityTestResult
 import com.m0h31h31.bamburfidreader.nfc.WifiNdefInputError
 import com.m0h31h31.bamburfidreader.nfc.createNdefAppRecord
@@ -512,7 +519,11 @@ class MainActivity : ComponentActivity() {
         FAILURE
     }
 
-    private var nfcAdapter: NfcAdapter? = null
+    private var preferNfcForegroundDispatch by mutableStateOf(false)
+    private var discoveryStatus = NfcDiscoveryStatus.READY
+    @Volatile private var nfcResumed = false
+    private var refreshAfterTag = false
+    private var pendingIntentTag: Tag? = null
     private var uiState by mutableStateOf(NfcUiState(status = ""))
     private var filamentDbHelper: FilamentDbHelper? = null
     private var voiceEnabled by mutableStateOf(false)
@@ -708,11 +719,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val nfcDiagnostics = NfcDiagnosticController(this, ::nfcCompatibilityModeLabel)
+
     private val readerCallback = NfcAdapter.ReaderCallback { tag ->
-        if (!readingInProgress.compareAndSet(false, true)) {
-            logEvent("读卡请求被忽略：上一次读卡尚未完成")
-            return@ReaderCallback
+        receiveNfcTag(tag, NfcDelivery.READER)
+    }
+
+    private fun receiveNfcTag(tag: Tag, source: NfcDelivery) {
+        // 在投递 IO 任务前抢占，避免系统分发与 ReaderMode 重复排队处理同一张卡。
+        if (!nfcResumed || !readingInProgress.compareAndSet(false, true)) return
+        val dialog = nfcDiagnostics.state
+        lifecycleScope.launch {
+            if (dialog != null) {
+                // 诊断弹窗独占本次贴卡。取消、显示结果时也不能落入普通识别或自动共享。
+                if (nfcDiagnostics.state === dialog) {
+                    nfcDiagnostics.read(tag, source) { sample, uid, config ->
+                        testNfcCompatibilityMode(sample, uid, config, includeWrite = false)
+                    }
+                }
+            } else {
+                withContext(Dispatchers.IO) { processNfcTag(tag) }
+            }
+        }.invokeOnCompletion {
+            // 包括任务尚未调度就随 Activity 取消的情况。先提交本次结果，再接受下一次贴卡。
+            runOnUiThread {
+                readingInProgress.set(false)
+                if (refreshAfterTag) refreshNfcReaderMode(preserveResult = true)
+            }
         }
+    }
+
+    private fun processNfcTag(tag: Tag) {
         logEvent("收到NFC标签回调")
         try {
             runOnUiThread {
@@ -859,9 +896,9 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (pendingNdefWriteRequest != null) {
                 val request = synchronized(ndefWriteLock) {
-                    if (ndefWriteStarted) return@ReaderCallback
+                    if (ndefWriteStarted) return
                     pendingNdefWriteRequest?.also { ndefWriteStarted = true }
-                } ?: return@ReaderCallback
+                } ?: return
                 runOnUiThread { writeToolStatusMessage = uiString(R.string.copy_ndef_in_progress) }
                 val result = try {
                     writeNdefData(tag, request)
@@ -926,29 +963,31 @@ class MainActivity : ComponentActivity() {
                     pendingCuidTest = false
                 }
             } else if (pendingNfcCompatibilityTest != null) {
-                val testKind = pendingNfcCompatibilityTest
-                val result = runNfcCompatibilityTest(
+                val testKind = pendingNfcCompatibilityTest ?: return
+                val outcome = runNfcCompatibilityTest(
                     tag = tag,
                     includeWrite = testKind == PendingNfcCompatibilityTest.WRITE_VERIFY
                 ) { status ->
                     runOnUiThread {
+                        if (pendingNfcCompatibilityTest != testKind) return@runOnUiThread
                         nfcCompatibilityStatusMessage = status
                         miscStatusMessage = status
                     }
                 }
                 runOnUiThread {
-                    nfcCompatibilityStatusMessage = result.message
-                    miscStatusMessage = result.message
-                    if (result.success) {
-                        playFeedbackTone(FeedbackTone.SUCCESS)
-                    } else {
-                        playFeedbackTone(FeedbackTone.FAILURE)
+                    if (pendingNfcCompatibilityTest != testKind) return@runOnUiThread
+                    outcome.recommended?.let {
+                        nfcCompatibilityConfig = NfcCompatibilityPreferences.saveMode(this, it)
+                        refreshNfcReaderMode()
                     }
+                    nfcCompatibilityStatusMessage = outcome.message
+                    miscStatusMessage = outcome.message
+                    playFeedbackTone(if (outcome.recommended != null) FeedbackTone.SUCCESS else FeedbackTone.FAILURE)
                     pendingNfcCompatibilityTest = null
                 }
-                return@ReaderCallback
+                return
             } else if (pendingSnapmakerWriteItem != null) {
-                val targetItem = pendingSnapmakerWriteItem ?: return@ReaderCallback
+                val targetItem = pendingSnapmakerWriteItem ?: return
                 val writeResult = writeSnapmakerTagFromDump(tag, targetItem) { status ->
                     runOnUiThread { snapmakerWriteStatusMessage = status }
                 }
@@ -971,7 +1010,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else if (pendingCrealityWrite != null) {
-                val target = pendingCrealityWrite ?: return@ReaderCallback
+                val target = pendingCrealityWrite ?: return
                 val result = writeCrealityTag(tag, target)
                 runOnUiThread {
                     crealityStatusMessage = result
@@ -984,7 +1023,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (!shouldHandlePassiveNfcRead(globalNfcListenerEnabled, currentActiveRoute)) {
                 logEvent("普通NFC读卡被忽略：全局监听关闭，当前页面=$currentActiveRoute")
-                return@ReaderCallback
+                return
             } else if (crealityEnabled && currentActiveRoute == "creality") {
                 // On the Creality screen: only attempt Creality read, stay on current screen
                 val crealityResult = readCrealityTag(tag)
@@ -1077,8 +1116,53 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        } finally {
-            readingInProgress.set(false)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            val stale = MifareClassicSession.isStaleTagException(e)
+            logEvent("NFC 操作中断: ${MifareClassicSession.classifyError(e)}")
+            runOnUiThread {
+                val message = uiString(if (stale) R.string.status_nfc_retap else R.string.status_nfc_service_unavailable)
+                when {
+                    pendingWriteItem != null || pendingVerifyItem != null || pendingCModifyItem != null -> {
+                        writeStatusMessage = message
+                        pendingWriteItem = null
+                        pendingVerifyItem = null
+                        pendingCModifyItem = null
+                    }
+                    pendingNdefWriteRequest != null -> {
+                        writeToolStatusMessage = message
+                        synchronized(ndefWriteLock) {
+                            pendingNdefWriteRequest = null
+                            ndefWriteStarted = false
+                        }
+                        refreshReaderModeForNdefWrite()
+                    }
+                    pendingClearFuid || pendingCuidTest -> {
+                        miscStatusMessage = message
+                        pendingClearFuid = false
+                        pendingCuidTest = false
+                    }
+                    pendingNfcCompatibilityTest != null -> {
+                        miscStatusMessage = message
+                        nfcCompatibilityStatusMessage = message
+                        pendingNfcCompatibilityTest = null
+                    }
+                    pendingSnapmakerWriteItem != null -> {
+                        snapmakerWriteStatusMessage = message
+                        pendingSnapmakerWriteItem = null
+                    }
+                    pendingCrealityWrite != null -> {
+                        crealityStatusMessage = message
+                        pendingCrealityWrite = null
+                    }
+                    else -> {
+                        uiState = NfcUiState(status = message, error = message)
+                        readerBrandStatus = message
+                        if (currentActiveRoute == "creality") crealityStatusMessage = message
+                    }
+                }
+                playFeedbackTone(FeedbackTone.FAILURE)
+            }
         }
     }
 
@@ -1152,6 +1236,7 @@ class MainActivity : ComponentActivity() {
         dualTagMode = uiPrefs.getBoolean(KEY_DUAL_TAG_MODE, false)
         tagViewMode = uiPrefs.getString(KEY_TAG_VIEW_MODE, "category") ?: "category"
         nfcCompatibilityConfig = NfcCompatibilityPreferences.load(this)
+        preferNfcForegroundDispatch = NfcCompatibilityPreferences.prefersForegroundDispatch(this)
         lastWrittenSourceUidHex = uiPrefs.getString(KEY_LAST_WRITTEN_SOURCE_UID, "").orEmpty()
         uiStyle = runCatching {
             AppUiStyle.valueOf(uiPrefs.getString(KEY_UI_STYLE, DEFAULT_APP_UI_STYLE.name).orEmpty())
@@ -1173,7 +1258,6 @@ class MainActivity : ComponentActivity() {
         val noticeGuideShown = uiPrefs.getBoolean(KEY_NOTICE_GUIDE_SHOWN, false)
         var showNoticeGuide by mutableStateOf(false)
         LogCollector.init(this)
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         filamentDbHelper = FilamentDbHelper(this)
         // 数据库同步和文件统计放到后台线程，避免阻塞首帧
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1192,7 +1276,7 @@ class MainActivity : ComponentActivity() {
         if (voiceEnabled) {
             initTts()
         }
-        uiState = NfcUiState(status = initialStatus())
+        uiState = NfcUiState(status = uiString(R.string.status_waiting_tag))
         logEvent("应用启动")
         logDeviceInfo()
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1217,6 +1301,11 @@ class MainActivity : ComponentActivity() {
                     forceOverwriteImport = forceOverwriteImport,
                     nfcCompatibilityMode = nfcCompatibilityConfig.mode,
                     onNfcCompatibilityModeChange = { mode -> setNfcCompatibilityMode(mode) },
+                    preferNfcForegroundDispatch = preferNfcForegroundDispatch,
+                    onPreferNfcForegroundDispatchChange = ::setNfcDeliveryPreference,
+                    onOpenNfcDiagnostics = {
+                        if (canStartDiagnostic()) nfcDiagnostics.open()
+                    },
                     nfcCompatibilityStatusMessage = nfcCompatibilityStatusMessage,
                     nfcCompatibilityTestInProgress = pendingNfcCompatibilityTest != null,
                     onStartNfcCompatibilityReadTest = { enqueueNfcCompatibilityTest(includeWrite = false) },
@@ -1324,8 +1413,12 @@ class MainActivity : ComponentActivity() {
                     crealityStatusMessage = crealityStatusMessage,
                     crealityWriteInProgress = pendingCrealityWrite != null,
                     onCrealityPrepareWrite = { materialId, colorHex, weight ->
-                        pendingCrealityWrite = CrealityWritePending(materialId, colorHex, weight)
-                        crealityStatusMessage = uiString(R.string.creality_write_ready)
+                        if (discoveryStatus.available) {
+                            pendingCrealityWrite = CrealityWritePending(materialId, colorHex, weight)
+                            crealityStatusMessage = uiString(R.string.creality_write_ready)
+                        } else {
+                            crealityStatusMessage = discoveryMessage()
+                        }
                     },
                     onCrealityCancelWrite = {
                         pendingCrealityWrite = null
@@ -1341,7 +1434,7 @@ class MainActivity : ComponentActivity() {
                     readerBrand = readerBrand,
                     onReaderBrandChange = { brand ->
                         readerBrand = brand
-                        readerBrandStatus = if (brand == ReaderBrand.BAMBU) "" else uiString(R.string.status_waiting_tag)
+                        readerBrandStatus = if (brand == ReaderBrand.BAMBU) "" else discoveryMessage()
                         readerCrealityTagData = null
                         readerCrealityMaterial = null
                         readerSnapmakerTagData = null
@@ -1531,6 +1624,19 @@ class MainActivity : ComponentActivity() {
                 if (shouldNavigateToMisc) {
                     shouldNavigateToMisc = false
                 }
+                nfcDiagnostics.state?.let { diagnostic ->
+                    NfcDiagnosticsDialog(
+                        state = diagnostic,
+                        onStart = {
+                            if (canStartDiagnostic()) {
+                                if (!discoveryStatus.available) refreshNfcReaderMode()
+                                nfcDiagnostics.start(discoveryStatus, preferNfcForegroundDispatch)
+                            }
+                        },
+                        onDismiss = nfcDiagnostics::close,
+                        onSubmit = nfcDiagnostics::submit
+                    )
+                }
                 if (showUserAgreement) {
                     UserAgreementDialog(
                         onDecline = {
@@ -1593,6 +1699,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueWriteTask(item: ShareTagItem) {
+        if (!discoveryStatus.available) {
+            writeStatusMessage = discoveryMessage()
+            return
+        }
         if (pendingClearFuid || pendingCuidTest || pendingNdefWriteRequest != null) {
             writeStatusMessage = uiString(R.string.copy_finish_current_task_first)
             return
@@ -1603,6 +1713,10 @@ class MainActivity : ComponentActivity() {
                 .setTitle(uiString(R.string.copy_duplicate_tray_title))
                 .setMessage(uiString(R.string.copy_duplicate_tray_message, trayUid))
                 .setPositiveButton(uiString(R.string.copy_continue)) { _, _ ->
+                    if (!discoveryStatus.available) {
+                        writeStatusMessage = discoveryMessage()
+                        return@setPositiveButton
+                    }
                     pendingWriteItem = item
                     pendingVerifyItem = null
                     writeStatusMessage = uiString(R.string.copy_write_ready)
@@ -1619,6 +1733,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueCModifyTask(item: ShareTagItem) {
+        if (!discoveryStatus.available) {
+            writeStatusMessage = discoveryMessage()
+            return
+        }
         if (pendingWriteItem != null || pendingVerifyItem != null || pendingClearFuid || pendingCuidTest || pendingNdefWriteRequest != null) {
             writeStatusMessage = uiString(R.string.copy_finish_current_task_first)
             return
@@ -1648,7 +1766,7 @@ class MainActivity : ComponentActivity() {
                 if (matched != null) {
                     tagPreselectedFileName = matched.fileName
                     enqueueWriteTask(matched)
-                    writeStatusMessage = uiString(
+                    if (discoveryStatus.available) writeStatusMessage = uiString(
                         R.string.copy_recovery_found,
                         matched.fileName.removeSuffix(".txt")
                     )
@@ -1660,39 +1778,57 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun buildNfcReaderModeFlags(): Int {
-        var flags = NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS or NfcAdapter.FLAG_READER_NFC_A
-        if (pendingNdefWriteRequest == null) {
-            flags = flags or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
-        }
-        if (!nfcCompatibilityConfig.forceNfcAOnly) {
-            flags = flags or
-                NfcAdapter.FLAG_READER_NFC_B or
-                NfcAdapter.FLAG_READER_NFC_F or
-                NfcAdapter.FLAG_READER_NFC_V
-        }
-        return flags
+    private fun canStartDiagnostic(): Boolean {
+        if (musicLinkResolution == null && !readingInProgress.get() && !hasPendingNfcWriteOrMaintenanceTask()) return true
+        Toast.makeText(this, R.string.nfc_diag_busy, Toast.LENGTH_SHORT).show()
+        return false
     }
 
-    private fun buildNfcReaderModeExtras(): Bundle {
-        return Bundle().apply {
-            putInt(
-                NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY,
-                nfcCompatibilityConfig.presenceCheckDelayMs
-            )
-        }
+    private val nfcDiscovery by lazy {
+        AndroidNfcDiscovery(this, readerCallback) { refreshNfcReaderMode() }
     }
 
-    private fun refreshNfcReaderMode(restart: Boolean = true) {
-        val adapter = nfcAdapter ?: return
-        if (!adapter.isEnabled) return
-        if (restart) runCatching { adapter.disableReaderMode(this) }
-        adapter.enableReaderMode(
-            this,
-            readerCallback,
-            buildNfcReaderModeFlags(),
-            buildNfcReaderModeExtras()
+    private fun refreshNfcReaderMode(preserveResult: Boolean = false) {
+        if (!nfcResumed) return
+        if (readingInProgress.get()) {
+            refreshAfterTag = true
+            return
+        }
+        refreshAfterTag = false
+        discoveryStatus = nfcDiscovery.restart(
+            preferNfcForegroundDispatch, nfcCompatibilityConfig, checkNdef = pendingNdefWriteRequest != null
         )
+        nfcDiagnostics.onDiscoveryChanged(discoveryStatus, preferNfcForegroundDispatch)
+        logEvent("NFC 接收状态=$discoveryStatus, 优先系统分发=$preferNfcForegroundDispatch")
+        if (!preserveResult || !discoveryStatus.available) {
+            val message = discoveryMessage()
+            uiState = uiState.copy(status = message)
+            readerBrandStatus = message
+        }
+    }
+
+    private fun discoveryMessage(): String = uiString(
+        when (discoveryStatus) {
+            NfcDiscoveryStatus.NO_ADAPTER -> R.string.status_device_no_nfc
+            NfcDiscoveryStatus.DISABLED -> R.string.status_nfc_disabled
+            NfcDiscoveryStatus.UNAVAILABLE -> R.string.status_nfc_service_unavailable
+            NfcDiscoveryStatus.READY -> R.string.status_waiting_tag
+            NfcDiscoveryStatus.FALLBACK_DISPATCH -> R.string.status_nfc_dispatch_fallback
+            NfcDiscoveryStatus.FALLBACK_READER -> R.string.status_nfc_reader_fallback
+        }
+    )
+
+    private fun setNfcDeliveryPreference(preferred: Boolean) {
+        preferNfcForegroundDispatch = preferred
+        NfcCompatibilityPreferences.saveForegroundDispatch(this, preferred)
+        refreshNfcReaderMode()
+        val message = if (discoveryStatus == NfcDiscoveryStatus.READY || refreshAfterTag) {
+            uiString(R.string.nfc_dispatch_preference_saved)
+        } else {
+            discoveryMessage()
+        }
+        nfcCompatibilityStatusMessage = message
+        miscStatusMessage = message
     }
 
     private fun setNfcCompatibilityMode(mode: NfcCompatibilityMode) {
@@ -1712,7 +1848,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueNfcCompatibilityTest(includeWrite: Boolean): String {
-        if (hasPendingNfcWriteOrMaintenanceTask()) {
+        if (!discoveryStatus.available) {
+            val message = discoveryMessage()
+            nfcCompatibilityStatusMessage = message
+            miscStatusMessage = message
+            return message
+        }
+        if (readingInProgress.get() || hasPendingNfcWriteOrMaintenanceTask()) {
             return uiString(R.string.nfc_task_waiting)
         }
         pendingNfcCompatibilityTest = if (includeWrite) {
@@ -1768,58 +1910,36 @@ class MainActivity : ComponentActivity() {
         if (voiceEnabled && !ttsReady) {
             initTts()
         }
-        val adapter = nfcAdapter
-        if (adapter == null) {
-            uiState = uiState.copy(status = uiString(R.string.status_device_no_nfc))
-            logEvent("设备不支持 NFC")
-            return
-        }
-        if (!adapter.isEnabled) {
-            uiState = uiState.copy(status = uiString(R.string.status_nfc_disabled))
-            logEvent("NFC 未开启")
-            return
-        }
-        val pm = packageManager
-        val supportsA = pm.hasSystemFeature("android.hardware.nfc.a")
-        val supportsB = pm.hasSystemFeature("android.hardware.nfc.b")
-        val supportsF = pm.hasSystemFeature("android.hardware.nfc.f")
-        val supportsV = pm.hasSystemFeature("android.hardware.nfc.v")
-        if (!supportsA) {
-            logEvent("设备未声明 NFC-A，可能影响 MIFARE Classic 读取")
-        }
-        val flags = buildNfcReaderModeFlags()
-        val extras = buildNfcReaderModeExtras()
-        adapter.enableReaderMode(
-            this,
-            readerCallback,
-            flags,
-            extras
-        )
-        uiState = uiState.copy(status = uiString(R.string.status_waiting_tag))
-        logEvent("已启用 NFC 读卡模式")
-        // 处理从系统NFC分发冷启动时携带的tag（onNewIntent不会在首次启动时触发）
-        val launchTag = intent?.let { androidx.core.content.IntentCompat.getParcelableExtra(it, NfcAdapter.EXTRA_TAG, Tag::class.java) }
-        if (launchTag != null) {
-            logEvent("从启动Intent中检测到NFC标签，开始处理")
-            intent.removeExtra(NfcAdapter.EXTRA_TAG)
-            lifecycleScope.launch(Dispatchers.IO) { readerCallback.onTagDiscovered(launchTag) }
-        }
+        nfcResumed = true
+        nfcDiscovery.watchAdapter()
+        // 系统已分发的标签先处理，避免重新开启轮询使当前连接失效。
+        val launchTag = pendingIntentTag ?: intent?.consumeNfcTag()
+        pendingIntentTag = null
+        if (launchTag != null) receiveNfcTag(launchTag, NfcDelivery.FOREGROUND_DISPATCH)
+        refreshNfcReaderMode()
     }
 
     override fun onPause() {
+        nfcResumed = false
+        refreshAfterTag = false
+        nfcDiscovery.stop()
         super.onPause()
-        runCatching { nfcAdapter?.disableReaderMode(this) }.onFailure { logDebug("NFC pause: ${it.message}") }
-        logEvent("应用进入后台，已关闭 NFC 读卡模式")
+        logEvent("应用进入后台，已关闭 NFC 监听")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val tag = androidx.core.content.IntentCompat.getParcelableExtra(intent, NfcAdapter.EXTRA_TAG, Tag::class.java) ?: return
-        logEvent("通过系统NFC分发收到标签")
-        lifecycleScope.launch(Dispatchers.IO) { readerCallback.onTagDiscovered(tag) }
+        // singleTop 的新 Intent 会在下一次 onResume 之前送达。
+        pendingIntentTag = intent.consumeNfcTag()
+    }
+
+    override fun onStop() {
+        nfcDiagnostics.onStop()
+        super.onStop()
     }
 
     override fun onDestroy() {
+        nfcDiagnostics.close()
         super.onDestroy()
         logEvent("Activity destroyed")
         debugInfoDialog?.dismiss()
@@ -1841,15 +1961,6 @@ class MainActivity : ComponentActivity() {
         ttsLocale = null
         toneGenerator?.release()
         toneGenerator = null
-    }
-
-    private fun initialStatus(): String {
-        val adapter = nfcAdapter
-        return when {
-            adapter == null -> uiString(R.string.status_device_no_nfc)
-            !adapter.isEnabled -> uiString(R.string.status_nfc_disabled)
-            else -> uiString(R.string.status_waiting_tag)
-        }
     }
 
     private fun saveTrayChange(
@@ -1962,26 +2073,14 @@ class MainActivity : ComponentActivity() {
         )
         logDebug(
             "系统信息: Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), " +
-                    "构建=${Build.DISPLAY}, 指纹=${Build.FINGERPRINT}"
+                    "构建=${Build.DISPLAY}"
         )
         logDebug("内核版本: ${System.getProperty("os.version").orEmpty()}")
         val pm = packageManager
         val hasNfc = pm.hasSystemFeature("android.hardware.nfc")
         val hasHce = pm.hasSystemFeature("android.hardware.nfc.hce")
         val hasNfcF = pm.hasSystemFeature("android.hardware.nfc.hcef")
-        val hasNfcA = pm.hasSystemFeature("android.hardware.nfc.a")
-        val hasNfcB = pm.hasSystemFeature("android.hardware.nfc.b")
-        val hasNfcV = pm.hasSystemFeature("android.hardware.nfc.v")
-        val hasNfcU = pm.hasSystemFeature("android.hardware.nfc.uicc")
-        logDebug(
-            "NFC硬件特性: NFC=$hasNfc, HCE=$hasHce, HCEF=$hasNfcF, A=$hasNfcA, B=$hasNfcB, V=$hasNfcV, UICC=$hasNfcU"
-        )
-        val adapter = nfcAdapter
-        if (adapter == null) {
-            logDebug("NFC适配器: 未找到")
-        } else {
-            logDebug("NFC适配器: 已找到, 状态=${if (adapter.isEnabled) "开启" else "关闭"}")
-        }
+        logDebug("NFC硬件特性: NFC=$hasNfc, HCE=$hasHce, HCEF=$hasNfcF")
     }
 
     private fun runStorageTask(task: () -> String): String {
@@ -2098,7 +2197,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshAfterDatabaseChange() {
         runOnUiThread {
             if (isDestroyed) return@runOnUiThread
-            uiState = NfcUiState(status = initialStatus())
+            uiState = NfcUiState(status = discoveryMessage())
             shareTagItems = emptyList()
             snapmakerShareTagItems = emptyList()
             refreshShareTagItemsAsync()
@@ -2525,6 +2624,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueSnapmakerWriteTask(item: SnapmakerShareTagItem) {
+        if (!discoveryStatus.available) {
+            snapmakerWriteStatusMessage = discoveryMessage()
+            return
+        }
         pendingSnapmakerWriteItem = item
         snapmakerWriteStatusMessage = uiString(R.string.snapmaker_write_place_blank_card)
     }
@@ -2637,6 +2740,7 @@ class MainActivity : ComponentActivity() {
             }
             uiString(R.string.snapmaker_write_success)
         } catch (e: Exception) {
+            if (MifareClassicSession.isStaleTagException(e)) return uiString(R.string.status_nfc_retap)
             uiString(R.string.snapmaker_write_failed_format, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -2694,6 +2798,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueNdefWriteTask(request: NdefWriteRequest, resolvedMusic: NdefMusicTag? = null) {
+        if (!discoveryStatus.available) {
+            writeToolStatusMessage = discoveryMessage()
+            return
+        }
         if (musicLinkResolution != null || readingInProgress.get() || hasPendingNfcWriteOrMaintenanceTask()) {
             writeToolStatusMessage = uiString(R.string.write_finish_current_task_first)
             return
@@ -2759,7 +2867,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshReaderModeForNdefWrite() {
         if (lifecycle.currentState == Lifecycle.State.RESUMED) {
-            refreshNfcReaderMode(restart = false)
+            refreshNfcReaderMode()
         }
     }
 
@@ -2797,6 +2905,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueClearFuidTask(): String {
+        if (!discoveryStatus.available) return discoveryMessage().also { miscStatusMessage = it }
         if (pendingWriteItem != null || pendingVerifyItem != null || pendingCuidTest || pendingNdefWriteRequest != null) {
             return uiString(R.string.misc_finish_current_write_verify)
         }
@@ -2808,6 +2917,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enqueueCuidTestTask(): String {
+        if (!discoveryStatus.available) return discoveryMessage().also { miscStatusMessage = it }
         if (pendingWriteItem != null || pendingVerifyItem != null || pendingClearFuid || pendingNdefWriteRequest != null) {
             return uiString(R.string.misc_finish_current_write_verify)
         }
@@ -2910,6 +3020,7 @@ class MainActivity : ComponentActivity() {
             if (writeOk) uiString(R.string.misc_cuid_not_available)
             else uiString(R.string.misc_cuid_available)
         } catch (e: Exception) {
+            if (MifareClassicSession.isStaleTagException(e)) return uiString(R.string.status_nfc_retap)
             uiString(R.string.misc_cuid_test_failed, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -3662,10 +3773,11 @@ class MainActivity : ComponentActivity() {
                 crealityAuth = crealityAuth,
                 ffAuth = ffAuth
             )
-            logFormatEvent("Format brand detect UID=${uid.toHex()} bambu=$bambuAuth snapmaker=$snapmakerAuth creality=$crealityAuth ff=$ffAuth result=$result")
+            logFormatEvent("Format brand detect bambu=$bambuAuth snapmaker=$snapmakerAuth creality=$crealityAuth ff=$ffAuth result=$result")
             result
         } catch (e: Exception) {
-            LogCollector.append(applicationContext, "E", "Format brand detect failed: ${e.javaClass.simpleName}: ${e.message}")
+            if (MifareClassicSession.isStaleTagException(e)) throw e
+            LogCollector.append(applicationContext, "E", "Format brand detect failed: ${e.javaClass.simpleName}")
             null
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -3814,6 +3926,7 @@ class MainActivity : ComponentActivity() {
             }
             uiString(R.string.format_success)
         } catch (e: Exception) {
+            if (MifareClassicSession.isStaleTagException(e)) return uiString(R.string.status_nfc_retap)
             uiString(R.string.format_failed_format, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -4021,10 +4134,7 @@ class MainActivity : ComponentActivity() {
                     postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs,
                     throwOnStaleTag = true
                 )
-                if (authentication is MifareClassicSession.AuthResult.StaleTag) {
-                    throw TagLostException(authentication.message)
-                }
-                authentication is MifareClassicSession.AuthResult.Success
+                with(MifareClassicSession) { authentication.successOrThrowIfStale() }
             },
             writeBlock = { block, data, authenticate ->
                 writeBlockWithRetry(mifare, block, data, prepareBlock = authenticate)
@@ -4154,7 +4264,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             WriteResumePoint(targetSectorCount, 0)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (MifareClassicSession.isStaleTagException(e)) throw e
             null
         } finally {
             try {
@@ -4389,7 +4500,8 @@ class MainActivity : ComponentActivity() {
             val uidHex = uid.joinToString("") { "%02X".format(it) }
             parseCrealityTagString(String(decrypted, Charsets.UTF_8), uidHex)
         } catch (e: Exception) {
-            logDebug("Creality read failed: ${e.message}")
+            if (MifareClassicSession.isStaleTagException(e)) throw e
+            logDebug("Creality read failed: ${MifareClassicSession.classifyError(e)}")
             null
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -4423,6 +4535,7 @@ class MainActivity : ComponentActivity() {
             writeBlockWithRetry(mifare, 7, trailer)
             uiString(R.string.creality_write_success)
         } catch (e: Exception) {
+            if (MifareClassicSession.isStaleTagException(e)) return uiString(R.string.status_nfc_retap)
             uiString(R.string.creality_write_failed_format, failureReason(e))
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -4469,7 +4582,8 @@ class MainActivity : ComponentActivity() {
 
                 else -> null
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (MifareClassicSession.isStaleTagException(e)) throw e
             null
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -4502,6 +4616,7 @@ class MainActivity : ComponentActivity() {
 
     /** 读取 Snapmaker 标签，返回解析结果；认证或解析失败返回 null */
     private fun readSnapmakerTag(tag: Tag): SnapmakerTagData? {
+        latestSnapmakerRawData = null
         val mifare = MifareClassic.get(tag) ?: return null
         return try {
             if (!mifare.isConnected) mifare.connect()
@@ -4561,7 +4676,8 @@ class MainActivity : ComponentActivity() {
 
             parseSnapmakerData(dataBuf, uid)
         } catch (e: Exception) {
-            logDebug("Snapmaker read failed: ${e.message}")
+            if (MifareClassicSession.isStaleTagException(e)) throw e
+            logDebug("Snapmaker read failed: ${MifareClassicSession.classifyError(e)}")
             null
         } finally {
             try { mifare.close() } catch (_: Exception) {}
@@ -4677,34 +4793,34 @@ class MainActivity : ComponentActivity() {
 
     // ── End Snapmaker ─────────────────────────────────────────────────────────
 
+    private data class NfcTestOutcome(val message: String, val recommended: NfcCompatibilityMode? = null)
+
     private fun runNfcCompatibilityTest(
         tag: Tag,
         includeWrite: Boolean,
         onStatusUpdate: (String) -> Unit
-    ): NfcTaskResult {
-        val uid = tag.id ?: return NfcTaskResult(false, uiString(R.string.nfc_compat_fail_no_uid))
+    ): NfcTestOutcome {
+        val uid = tag.id?.takeIf { it.isNotEmpty() }
+            ?: return NfcTestOutcome(uiString(R.string.nfc_compat_fail_no_uid))
         if (MifareClassic.get(tag) == null) {
-            return NfcTaskResult(false, uiString(R.string.nfc_compat_fail_no_mifare))
+            return NfcTestOutcome(uiString(R.string.nfc_compat_fail_no_mifare))
         }
 
-        val results = NfcCompatibilityMode.values().map { mode ->
-            val config = NfcCompatibilityConfig.forMode(mode)
-            onStatusUpdate(uiString(R.string.nfc_compat_testing_mode_format, nfcCompatibilityModeLabel(mode)))
+        val report = NfcCompatibilityReport.run(includeWrite) { config ->
+            if (pendingNfcCompatibilityTest == null) return@run null
+            onStatusUpdate(uiString(R.string.nfc_compat_testing_mode_format, nfcCompatibilityModeLabel(config.mode)))
             testNfcCompatibilityMode(tag, uid, config, includeWrite)
-        }
+        } ?: return NfcTestOutcome(uiString(R.string.nfc_compat_cancelled))
+        if (report.staleTag) return NfcTestOutcome(uiString(R.string.status_nfc_retap))
 
-        val successful = results
-            .filter { if (includeWrite) it.readOk && it.writeOk else it.readOk }
-            .maxByOrNull { it.score }
-
-        if (successful != null) {
-            runOnUiThread {
-                nfcCompatibilityConfig = NfcCompatibilityPreferences.saveMode(this, successful.mode)
-                refreshNfcReaderMode()
-            }
-        }
-
+        val results = report.results
+        val successful = report.recommended
         val summary = results.joinToString(separator = uiString(R.string.nfc_compat_summary_separator)) { result ->
+            if (result.message.isNotBlank()) {
+                return@joinToString uiString(
+                    R.string.nfc_compat_mode_failure_format, nfcCompatibilityModeLabel(result.mode), result.message
+                )
+            }
             val readText = if (result.readOk) {
                 uiString(R.string.nfc_compat_read_ok)
             } else {
@@ -4723,13 +4839,13 @@ class MainActivity : ComponentActivity() {
         }
 
         val message = if (successful != null) {
-            uiString(R.string.nfc_compat_success_format, nfcCompatibilityModeLabel(successful.mode), summary)
+            uiString(R.string.nfc_compat_success_format, nfcCompatibilityModeLabel(successful), summary)
         } else if (includeWrite && results.any { it.readOk }) {
             uiString(R.string.nfc_compat_write_no_reliable_mode_format, summary)
         } else {
             uiString(R.string.nfc_compat_no_available_mode_format, summary)
         }
-        return NfcTaskResult(successful != null, message)
+        return NfcTestOutcome(message, successful)
     }
 
     private fun testNfcCompatibilityMode(
@@ -4738,7 +4854,8 @@ class MainActivity : ComponentActivity() {
         config: NfcCompatibilityConfig,
         includeWrite: Boolean
     ): NfcCompatibilityTestResult {
-        val startedAt = System.currentTimeMillis()
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        var connected = false
         val mifare = MifareClassic.get(tag) ?: return NfcCompatibilityTestResult(
             mode = config.mode,
             readOk = false,
@@ -4748,18 +4865,19 @@ class MainActivity : ComponentActivity() {
         )
         return try {
             mifare.connect()
+            connected = true
             MifareClassicSession.applyTimeout(mifare, config.mifareTimeoutMs)
             if (config.postConnectDelayMs > 0) Thread.sleep(config.postConnectDelayMs)
 
             val ffKey = ByteArray(6) { 0xFF.toByte() }
             val bambuKeys = deriveBambuKeys(uid)
-            logNfcCompatibilityDerivedKeys(uid, bambuKeys, config)
+            logDebug("NFC compatibility mode=${config.mode} postKeyDelay=${config.postKeyDerivationDelayMs}ms")
             if (config.postKeyDerivationDelayMs > 0) {
                 Thread.sleep(config.postKeyDerivationDelayMs)
             }
             val sector = if (mifare.sectorCount > 1) 1 else 0
             val keys = bambuKeys.getOrNull(sector)
-            val authenticated = MifareClassicSession.authenticateSectorWithRetry(
+            val auth = MifareClassicSession.authenticateSectorWithRetryDetailed(
                 mifare = mifare,
                 sectorIndex = sector,
                 keysA = listOf(keys?.first, ffKey),
@@ -4770,15 +4888,18 @@ class MainActivity : ComponentActivity() {
                 ensureConnectedBeforeAttempt = true,
                 reconnectAfterFailedAttempt = config.reconnectAfterFailedAuth,
                 mifareTimeoutMs = config.mifareTimeoutMs,
-                postConnectDelayMs = config.postConnectDelayMs
+                postConnectDelayMs = config.postConnectDelayMs,
+                throwOnStaleTag = true
             )
-            if (!authenticated) {
+            if (auth !is MifareClassicSession.AuthResult.Success) {
                 return NfcCompatibilityTestResult(
                     mode = config.mode,
                     readOk = false,
                     writeOk = false,
-                    durationMs = System.currentTimeMillis() - startedAt,
-                    message = uiString(R.string.nfc_compat_result_auth_failed)
+                    durationMs = android.os.SystemClock.elapsedRealtime() - startedAt,
+                    message = uiString(R.string.nfc_compat_result_auth_failed),
+                    staleTag = auth is MifareClassicSession.AuthResult.StaleTag,
+                    failureStage = NfcReadFailureStage.AUTH
                 )
             }
 
@@ -4788,11 +4909,12 @@ class MainActivity : ComponentActivity() {
                     mode = config.mode,
                     readOk = false,
                     writeOk = false,
-                    durationMs = System.currentTimeMillis() - startedAt,
-                    message = uiString(R.string.nfc_compat_result_read_failed)
+                    durationMs = android.os.SystemClock.elapsedRealtime() - startedAt,
+                    message = uiString(R.string.nfc_compat_result_read_failed),
+                    failureStage = NfcReadFailureStage.READ
                 )
 
-            val writeOk = if (includeWrite) {
+            val writeOk = if (includeWrite && pendingNfcCompatibilityTest == PendingNfcCompatibilityTest.WRITE_VERIFY) {
                 writeCompatibilityBlock(mifare, dataBlock, original, config)
             } else {
                 false
@@ -4802,42 +4924,29 @@ class MainActivity : ComponentActivity() {
                 mode = config.mode,
                 readOk = true,
                 writeOk = writeOk,
-                durationMs = System.currentTimeMillis() - startedAt
+                durationMs = android.os.SystemClock.elapsedRealtime() - startedAt
             )
         } catch (e: Exception) {
             NfcCompatibilityTestResult(
                 mode = config.mode,
                 readOk = false,
                 writeOk = false,
-                durationMs = System.currentTimeMillis() - startedAt,
-                message = "${e.javaClass.simpleName}: ${e.message}"
+                durationMs = android.os.SystemClock.elapsedRealtime() - startedAt,
+                message = uiString(
+                    when (MifareClassicSession.classifyError(e)) {
+                        MifareClassicSession.NfcErrorKind.TRANSCEIVE_FAILED -> R.string.bambu_nfc_cause_transceive
+                        MifareClassicSession.NfcErrorKind.IO_ERROR -> R.string.bambu_nfc_cause_io
+                        else -> R.string.bambu_nfc_cause_unknown
+                    }
+                ),
+                staleTag = MifareClassicSession.isStaleTagException(e),
+                failureStage = if (connected) null else NfcReadFailureStage.CONNECT
             )
         } finally {
             try {
                 mifare.close()
             } catch (_: Exception) {
             }
-        }
-    }
-
-    private fun logNfcCompatibilityDerivedKeys(
-        uid: ByteArray,
-        keys: List<Pair<ByteArray, ByteArray>>,
-        config: NfcCompatibilityConfig
-    ) {
-        val uidHex = uid.toHex()
-        val preview = keys.take(4).mapIndexed { sector, sectorKeys ->
-            "S$sector A=${sectorKeys.first.toHex()} B=${sectorKeys.second.toHex()}"
-        }.joinToString(separator = " | ")
-        val summary = "NFC compatibility ${config.mode} derived keys UID=$uidHex uidBytes=${uid.size} sectors=${keys.size} postKeyDelay=${config.postKeyDerivationDelayMs}ms reconnectAfterFailedAuth=${config.reconnectAfterFailedAuth} $preview"
-        logDebug(summary)
-        LogCollector.append(this, "I", summary)
-        keys.forEachIndexed { sector, sectorKeys ->
-            LogCollector.append(
-                this,
-                "D",
-                "NFC compatibility ${config.mode} S$sector KeyA=${sectorKeys.first.toHex()} KeyB=${sectorKeys.second.toHex()}"
-            )
         }
     }
 
@@ -4854,7 +4963,8 @@ class MainActivity : ComponentActivity() {
                     raw.size > 16 -> raw.copyOf(16)
                     else -> null
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (MifareClassicSession.isStaleTagException(e)) throw e
                 if (attempt < config.blockRetryCount && config.readInterBlockDelayMs > 0) {
                     Thread.sleep(config.readInterBlockDelayMs)
                 }
@@ -4872,13 +4982,15 @@ class MainActivity : ComponentActivity() {
         for (attempt in 0..config.blockRetryCount) {
             try {
                 if (config.writeInterBlockDelayMs > 0) Thread.sleep(config.writeInterBlockDelayMs)
+                if (pendingNfcCompatibilityTest != PendingNfcCompatibilityTest.WRITE_VERIFY) return false
                 mifare.writeBlock(blockIndex, data)
                 if (config.writeVerificationDelayMs > 0) Thread.sleep(config.writeVerificationDelayMs)
                 val readBack = readCompatibilityBlock(mifare, blockIndex, config)
                 if (readBack != null && readBack.contentEquals(data)) {
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (MifareClassicSession.isStaleTagException(e)) throw e
                 if (attempt < config.blockRetryCount && config.writeInterBlockDelayMs > 0) {
                     Thread.sleep(config.writeInterBlockDelayMs)
                 }
@@ -4915,7 +5027,7 @@ class MainActivity : ComponentActivity() {
     ): Boolean {
         for (attempt in 0..nfcCompatibilityConfig.blockRetryCount) {
             try {
-                if (!ensureMifareClassicConnected(mifare, throwOnStaleTag = prepareBlock != null)) {
+                if (!ensureMifareClassicConnected(mifare)) {
                     continue
                 }
                 if (prepareBlock != null && !prepareBlock()) return false
@@ -4932,7 +5044,7 @@ class MainActivity : ComponentActivity() {
                 val readBack = try {
                     mifare.readBlock(blockIndex)
                 } catch (e: Exception) {
-                    if (prepareBlock != null && MifareClassicSession.isStaleTagException(e)) throw e
+                    if (MifareClassicSession.isStaleTagException(e)) throw e
                     null
                 }?.let { raw ->
                     when {
@@ -4945,9 +5057,9 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
             } catch (e: Exception) {
-                if (prepareBlock != null && MifareClassicSession.isStaleTagException(e)) throw e
+                if (MifareClassicSession.isStaleTagException(e)) throw e
                 if (!mifare.isConnected) {
-                    reconnectMifareClassic(mifare, throwOnStaleTag = prepareBlock != null)
+                    reconnectMifareClassic(mifare)
                     if (prepareBlock == null) return false
                 }
             }
@@ -4972,7 +5084,7 @@ class MainActivity : ComponentActivity() {
     ): ByteArray? {
         for (attempt in 0..nfcCompatibilityConfig.blockRetryCount) {
             try {
-                if (!ensureMifareClassicConnected(mifare, throwOnStaleTag = prepareBlock != null)) {
+                if (!ensureMifareClassicConnected(mifare)) {
                     continue
                 }
                 if (prepareBlock != null && !prepareBlock()) return null
@@ -4983,30 +5095,30 @@ class MainActivity : ComponentActivity() {
                     else -> null
                 }
             } catch (e: Exception) {
-                if (prepareBlock != null && MifareClassicSession.isStaleTagException(e)) throw e
-                reconnectMifareClassic(mifare, throwOnStaleTag = prepareBlock != null)
+                if (MifareClassicSession.isStaleTagException(e)) throw e
+                reconnectMifareClassic(mifare)
             }
         }
         return null
     }
 
-    private fun ensureMifareClassicConnected(mifare: MifareClassic, throwOnStaleTag: Boolean = false): Boolean {
+    private fun ensureMifareClassicConnected(mifare: MifareClassic): Boolean {
         return MifareClassicSession.ensureConnected(
             mifare = mifare,
             reconnectDelayMs = nfcCompatibilityConfig.reconnectDelayMs,
             mifareTimeoutMs = nfcCompatibilityConfig.mifareTimeoutMs,
             postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs,
-            throwOnStaleTag = throwOnStaleTag
+            throwOnStaleTag = true
         )
     }
 
-    private fun reconnectMifareClassic(mifare: MifareClassic, throwOnStaleTag: Boolean = false): Boolean {
+    private fun reconnectMifareClassic(mifare: MifareClassic): Boolean {
         return MifareClassicSession.reconnect(
             mifare = mifare,
             reconnectDelayMs = nfcCompatibilityConfig.reconnectDelayMs,
             mifareTimeoutMs = nfcCompatibilityConfig.mifareTimeoutMs,
             postConnectDelayMs = nfcCompatibilityConfig.postConnectDelayMs,
-            throwOnStaleTag = throwOnStaleTag
+            throwOnStaleTag = true
         )
     }
 
@@ -5164,6 +5276,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readTag(tag: Tag): NfcUiState {
+        latestRawTagData = null
         // 第一阶段：仅做读卡，返回原始块数据，不做业务解析。
         // 开启自动共享时强制读取全部扇区，确保上传数据完整。
         // 识别页读取使用高速无重试配置，最大化读卡速度；写入/校验仍用用户档位。
@@ -5216,7 +5329,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     RawTagReadFailureReason.EXCEPTION -> NfcUiState(
-                        status = uiString(R.string.status_read_failed),
+                        status = uiString(if (rawResult.staleTag) R.string.status_nfc_retap else R.string.status_read_failed),
                         uidHex = rawResult.uidHex,
                         keyA0Hex = rawResult.keyA0Hex,
                         keyB0Hex = rawResult.keyB0Hex,
